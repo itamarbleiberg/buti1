@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
 import com.playercharacters.PlayerCharactersClient;
+import com.playercharacters.character.CharacterLibrary;
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
@@ -48,8 +49,16 @@ public final class CharacterSettings {
 	}
 
 	public void setModelGraphics(ModelGraphics graphics) {
-		this.modelGraphics = graphics;
+		this.applyModelGraphics(graphics);
 		this.save();
+	}
+
+	private void applyModelGraphics(ModelGraphics graphics) {
+		ModelGraphics previous = this.modelGraphics;
+		this.modelGraphics = graphics;
+		if (previous == ModelGraphics.ULTRA && graphics != ModelGraphics.ULTRA) {
+			CharacterLibrary.releaseUltraMeshes();
+		}
 	}
 
 	public boolean talkingMouths() {
@@ -137,7 +146,7 @@ public final class CharacterSettings {
 			if (data == null) {
 				return;
 			}
-			this.modelGraphics = ModelGraphics.decode(data.modelGraphics);
+			this.applyModelGraphics(ModelGraphics.decode(data.modelGraphics));
 			this.talkingMouths = data.talkingMouths;
 			this.fartDetection = data.fartDetection;
 			this.middleFinger = data.middleFinger;

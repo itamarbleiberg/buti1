@@ -22,7 +22,11 @@ public enum HandShape {
 	/** Fingers bent into a curve, like half of a heart. */
 	CURVED(0.35F, 0.5F, 0.5F, 0.5F, 0.5F),
 	/** Holding something. */
-	GRIP(0.55F, 0.72F, 0.72F, 0.72F, 0.72F);
+	GRIP(0.55F, 0.72F, 0.72F, 0.72F, 0.72F),
+	/** Thumb and index curve into a ring around the eye, other fingers fanned. */
+	GOGGLES(0.65F, 0.78F, -0.12F, -0.07F, 0.02F),
+	/** Pinch a guitar pick between thumb and index, leave the other fingers loose. */
+	PICK(0.54F, 0.72F, 0.26F, 0.18F, 0.12F);
 
 	private final float[] curl;
 

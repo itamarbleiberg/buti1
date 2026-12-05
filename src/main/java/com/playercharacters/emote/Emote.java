@@ -1,5 +1,6 @@
 package com.playercharacters.emote;
 
+import com.playercharacters.config.ModelGraphics;
 import java.util.List;
 import net.minecraft.core.Holder;
 import net.minecraft.sounds.SoundEvent;
@@ -29,6 +30,28 @@ public record Emote(String id, String chat, Kind kind, float seconds, boolean lo
 	@FunctionalInterface
 	public interface Animation {
 		void pose(EmotePose pose, float t);
+	}
+
+	/** The same choreography, with optional close-up articulation on its existing beats. */
+	@FunctionalInterface
+	interface DetailedAnimation extends Animation {
+		void pose(EmotePose pose, float t, boolean ultra);
+
+		@Override
+		default void pose(EmotePose pose, float t) {
+			pose(pose, t, false);
+		}
+	}
+
+	/** Raw render sample shared by world players and wheel portraits, before fades and rig-specific clearance. */
+	public EmotePose sample(float t, ModelGraphics quality) {
+		EmotePose pose = new EmotePose();
+		if (quality == ModelGraphics.ULTRA && this.animation instanceof DetailedAnimation detailed) {
+			detailed.pose(pose, t, true);
+		} else {
+			this.animation.pose(pose, t);
+		}
+		return pose;
 	}
 
 	/** Particles and sounds, once per tick while the emote plays. {@code age} counts ticks from the start. */

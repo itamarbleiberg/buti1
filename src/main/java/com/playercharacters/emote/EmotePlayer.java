@@ -3,6 +3,7 @@ package com.playercharacters.emote;
 import com.playercharacters.CharacterResolver;
 import com.playercharacters.character.PlayerCharacter;
 import com.playercharacters.config.CharacterSettings;
+import com.playercharacters.config.ModelGraphics;
 import com.playercharacters.effects.FartEffects;
 import com.playercharacters.effects.MiddleFingerEmote;
 import com.playercharacters.emote.Emote.Music;
@@ -74,8 +75,8 @@ public final class EmotePlayer {
 		}
 	}
 
-	/** While the emote wheel draws its pictures: the emote to show on one player, and since when. */
-	private record Preview(UUID player, Emote emote, long startMillis) {
+	/** A scoped portrait clock. A fixed sample cannot drift between extraction and a later mesh-ready redraw. */
+	private record Preview(UUID player, Emote emote, long millis, boolean fixed, ModelGraphics quality) {
 	}
 
 	/** Starts a pose emote for a player, replacing the one they were doing. */
@@ -171,8 +172,7 @@ public final class EmotePlayer {
 		} else if (!playing.emote.loops()) {
 			weight *= 1 - smooth((t - (playing.emote.seconds() - FADE_OUT)) / FADE_OUT);
 		}
-		EmotePose pose = new EmotePose();
-		playing.emote.animation().pose(pose, t);
+		EmotePose pose = playing.emote.sample(t, CharacterSettings.get().modelGraphics());
 		pose.weight = weight;
 		pose.ownLegs = playing.emote.ownLegs();
 		return pose;
@@ -182,8 +182,18 @@ public final class EmotePlayer {
 
 	/** Runs {@code draw} with {@code player} doing {@code emote}, started at {@code startMillis}. Render thread only. */
 	public static void withPreview(UUID player, Emote emote, long startMillis, Runnable draw) {
+		withPreview(new Preview(player, emote, startMillis, false, CharacterSettings.get().modelGraphics()), draw);
+	}
+
+	/** Ultra samples the exact icon time or hub bucket, even if extracting a cold portrait takes several milliseconds. */
+	public static void withPreviewSample(UUID player, Emote emote, long elapsedMillis, ModelGraphics quality, Runnable draw) {
+		boolean fixed = quality == ModelGraphics.ULTRA;
+		withPreview(new Preview(player, emote, fixed ? elapsedMillis : Util.getMillis() - elapsedMillis, fixed, quality), draw);
+	}
+
+	private static void withPreview(Preview shown, Runnable draw) {
 		Preview previous = preview;
-		preview = new Preview(player, emote, startMillis);
+		preview = shown;
 		try {
 			draw.run();
 		} finally {
@@ -203,7 +213,7 @@ public final class EmotePlayer {
 		if (shown == null) {
 			return 0.0F;
 		}
-		float t = (Util.getMillis() - shown.startMillis) / 1000.0F;
+		float t = (shown.fixed ? shown.millis : Util.getMillis() - shown.millis) / 1000.0F;
 		float round = shown.emote.loops() ? Math.max(shown.emote.seconds(), 3.0F) : shown.emote.seconds() + 0.6F;
 		return t % round;
 	}
@@ -213,8 +223,7 @@ public final class EmotePlayer {
 			return null;
 		}
 		float t = previewSeconds();
-		EmotePose pose = new EmotePose();
-		shown.emote.animation().pose(pose, t);
+		EmotePose pose = shown.emote.sample(t, shown.quality);
 		float weight = smooth(t / FADE_IN);
 		if (!shown.emote.loops()) {
 			weight *= 1 - smooth((t - (shown.emote.seconds() - FADE_OUT)) / FADE_OUT);

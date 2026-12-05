@@ -28,8 +28,7 @@ public class CharacterModels {
 		Path out = Path.of(args[0]);
 		Path previews = args.length > 1 ? Path.of(args[1]) : null;
 		String only = args.length > 2 ? args[2] : null;
-		for (Design design : List.of(new Alien(), new Robot(), new Frog(), new Burger(), new Penguin(), new SpongeBob(), new SkinnyAlien(), new SixSeven(),
-			new WhiteQueen(), new BlackWolf(), new SkibidiToilet())) {
+		for (Design design : designs()) {
 			if (only != null && !only.equalsIgnoreCase(design.name())) {
 				continue;
 			}
@@ -63,6 +62,14 @@ public class CharacterModels {
 			}
 		}
 	}
+
+	static List<Design> designs() {
+		return List.of(new Alien(), new Robot(), new Frog(), new Burger(), new Penguin(), new SpongeBob(), new SkinnyAlien(), new SixSeven(),
+			new WhiteQueen(), new BlackWolf(), new SkibidiToilet());
+	}
+
+	/** Portrait grids are independent of the general surface/arm scale. Only the opt-in UltraCharacterModels sets this. */
+	static int portraitDensity = 1;
 
 	/** Below 1 while building first-person arms: everything is made of smaller polygons. */
 	static double detailScale = 1.0;
@@ -434,8 +441,8 @@ public class CharacterModels {
 		}
 
 		static void addEye(Mesh m, int side) {
-			int seg = 14;
-			int rings = 8;
+			int seg = 14 * portraitDensity;
+			int rings = 8 * portraitDensity;
 			int base = m.pos.size();
 			for (int r = 0; r <= rings; r++) {
 				double theta = Math.PI * r / rings;
@@ -2094,8 +2101,20 @@ public class CharacterModels {
 			return list;
 		}
 
+		// Extra small, deliberately placed cavities on the Ultra sponge; keep the eyes, smile cut and cheeks clear.
+		// (x, y, radius); recess depths follow the waved front rather than adding discs above it.
+		static final double[][] EDGE_PORES = {{.281,1.235,.019},{.251,1.269,.011},{.178,1.286,.014},{.054,1.292,.012},
+			{.302,1.126,.016},{.275,1.058,.010},{.288,.859,.022},{.264,.821,.011},{.301,.706,.014},{.217,.622,.019},{.111,.591,.011}};
+
 		static double poreDistance(V p) {
 			double d = 1e9;
+			if (portraitDensity > 1 && p.z > FRONT - .04) {
+				for (int i = 0; i < EDGE_PORES.length; i++) {
+					double[] cell = EDGE_PORES[i];
+					double dx = Math.abs(p.x) - cell[0], dy = p.y - cell[1] - (p.x < 0 ? .009 * Math.cos(i * 2) : 0);
+					if (Math.abs(dx) < .05 && Math.abs(dy) < .05) d = Math.min(d, Math.sqrt(dx*dx + dy*dy + sq(p.z-FRONT-.003)) - cell[2]);
+				}
+			}
 			for (int i = 0; i < PORES.size(); i += 2) {
 				V c = PORES.get(i);
 				double r = PORES.get(i + 1).x;
@@ -3595,8 +3614,8 @@ public class CharacterModels {
 		// ------------------------------------------------------------------ the face
 
 		static void addEye(Mesh m, int side, boolean detailed) {
-			int seg = 16;
-			int rings = 9;
+			int seg = 16 * portraitDensity;
+			int rings = 9 * portraitDensity;
 			int base = m.pos.size();
 			for (int r = 0; r <= rings; r++) {
 				double theta = Math.PI * r / rings;
@@ -4455,8 +4474,8 @@ public class CharacterModels {
 		}
 
 		static void addGlowEye(Mesh m, int side) {
-			int seg = 14;
-			int rings = 7;
+			int seg = 14 * portraitDensity;
+			int rings = 7 * portraitDensity;
 			int base = m.pos.size();
 			for (int r = 0; r <= rings; r++) {
 				double theta = Math.PI * r / rings;
@@ -4576,6 +4595,7 @@ public class CharacterModels {
 
 		/** Sweep elliptical sections {height, x radius, z radius, z center}. Returning down the inside makes a hollow vessel. */
 		static void profile(Mesh m, double[][] rows, int sides, boolean loop, int mat) {
+			sides *= portraitDensity; // sample the turned porcelain profile, without rounding off its creases
 			int count = rows.length, start = m.pos.size();
 			for (int i = 0; i < count; i++) {
 				double[] row = rows[i];
@@ -4734,7 +4754,7 @@ public class CharacterModels {
 		}
 
 		static void lid(Mesh m, int s, boolean blink, boolean mad) {
-			int base = m.pos.size(), steps = 20, rows = 7;
+			int base = m.pos.size(), steps = 20 * portraitDensity, rows = 7 * portraitDensity;
 			for (int i = 0; i <= rows; i++) {
 				for (int j = 0; j <= steps; j++) {
 					double u = Math.sin(Math.PI * (j / (double) steps - .5)), h = Math.sqrt(Math.max(0, 1 - u*u));
@@ -4761,7 +4781,7 @@ public class CharacterModels {
 		static void addEyes(Mesh head, Mesh calm, Mesh mad, Mesh blink, int s) {
 			double[][] rings = {{0,0},{.49,.55},{.75,.80},{.93,.95},{1,1}};
 			int[] bands = {WHITE, WHITE, WHITE, SKIN};
-			int sides = 24;
+			int sides = 24 * portraitDensity;
 			for (int i = 0; i < bands.length; i++) {
 				int base = head.pos.size();
 				for (int j = 0; j < sides; j++) {
@@ -4822,8 +4842,8 @@ public class CharacterModels {
 
 		/** The two beveled hex ends meet at their open backs: no hole looking down the supply line in first person. */
 		static void unionNut(Mesh m, V mid, V axis, double radius, double length) {
-			addCylinder(m, mid, axis, radius, length / 2, 6, BRASS);
-			addCylinder(m, mid, axis.mul(-1), radius, length / 2, 6, BRASS);
+			addCylinderSides(m, mid, axis, radius, length / 2, 6, BRASS);
+			addCylinderSides(m, mid, axis.mul(-1), radius, length / 2, 6, BRASS);
 		}
 
 		/** Supply lines with union nuts instead of upper arms, and four independently curling padded grippers. */
@@ -4993,8 +5013,8 @@ public class CharacterModels {
 		Mesh m = new Mesh();
 		V n = v(-side * Math.tan(Math.toRadians(slope)), 1, 0).norm();
 		double offset = -cover * r.y;
-		int seg = 22;
-		int rows = 9;
+		int seg = 22 * portraitDensity;
+		int rows = 9 * portraitDensity;
 		double[] cutTheta = new double[seg + 1];
 		for (int j = 0; j <= seg; j++) {
 			double phi = 2 * Math.PI * j / seg;
@@ -5039,8 +5059,8 @@ public class CharacterModels {
 		V d = v(dir.x / r.x, dir.y / r.y, dir.z / r.z).norm(); // so the cap is round on the surface, not in the sphere's coordinates
 		V u = (Math.abs(d.y) < 0.9 ? v(0, 1, 0) : v(1, 0, 0)).cross(d).norm();
 		V w = d.cross(u);
-		int seg = 16;
-		int rows = 4;
+		int seg = 16 * portraitDensity;
+		int rows = 4 * portraitDensity;
 		double angle = Math.toRadians(angleDegrees);
 		int base = m.pos.size();
 		for (int i = 0; i <= rows; i++) {
@@ -5324,7 +5344,11 @@ public class CharacterModels {
 
 	/** A cylinder standing on {@code base} along {@code axis}, with a closed, slightly rounded top (toy studs). */
 	static void addCylinder(Mesh m, V base, V axis, double radius, double height, int seg, int material) {
-		seg = segments(seg);
+		addCylinderSides(m, base, axis, radius, height, segments(seg), material);
+	}
+
+	/** Explicit-sided tooling: a hex nut must remain a hexagon at any sampling density. */
+	static void addCylinderSides(Mesh m, V base, V axis, double radius, double height, int seg, int material) {
 		V a = axis.norm();
 		V u = (Math.abs(a.y) < 0.9 ? v(0, 1, 0) : v(1, 0, 0)).cross(a).norm();
 		V w = a.cross(u);

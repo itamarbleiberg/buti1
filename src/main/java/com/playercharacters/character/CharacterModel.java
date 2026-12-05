@@ -2,6 +2,7 @@ package com.playercharacters.character;
 
 import com.playercharacters.config.ModelGraphics;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -198,12 +199,16 @@ public final class CharacterModel {
 			Arms.NORMAL, false, FirstPerson.NONE, List.of(), null, null);
 
 		public Extras {
-			madParts = madParts.isEmpty() ? Map.of() : new EnumMap<>(madParts);
-			calmParts = calmParts.isEmpty() ? Map.of() : new EnumMap<>(calmParts);
-			blinkParts = blinkParts.isEmpty() ? Map.of() : new EnumMap<>(blinkParts);
-			glowParts = glowParts.isEmpty() ? Map.of() : new EnumMap<>(glowParts);
+			madParts = immutableParts(madParts);
+			calmParts = immutableParts(calmParts);
+			blinkParts = immutableParts(blinkParts);
+			glowParts = immutableParts(glowParts);
 			tails = List.copyOf(tails);
 			particles = List.copyOf(particles);
+		}
+
+		private static Map<Bone, Part> immutableParts(Map<Bone, Part> parts) {
+			return parts.isEmpty() ? Map.of() : Collections.unmodifiableMap(new EnumMap<>(parts));
 		}
 
 		public boolean fourLegs() {
@@ -240,6 +245,30 @@ public final class CharacterModel {
 	private CharacterModel balanced = this;
 	private CharacterModel coarse = this;
 	private CharacterModel distant = this;
+	// Only the library's root has a source. It contains no Ultra geometry until explicitly requested.
+	private @Nullable UltraMeshCache ultra;
+
+	public enum UltraStatus { UNREQUESTED, LOADING, READY, UNAVAILABLE }
+
+	void setUltraSource(ModelCharacterLoader.UltraSource source) {
+		this.ultra = new UltraMeshCache(source);
+	}
+
+	void releaseUltra(boolean retire) {
+		if (this.ultra != null) {
+			this.ultra.release(retire);
+		}
+	}
+
+	/** Changes when the displayed near-Ultra mesh changes, not when a request starts or fails. */
+	public int ultraRevision() {
+		return this.ultra == null ? 0 : this.ultra.revision();
+	}
+
+	/** Read-only; observing readiness does not request or retain a mesh. */
+	public UltraStatus ultraStatus() {
+		return this.ultra == null ? UltraStatus.UNAVAILABLE : this.ultra.status();
+	}
 
 	/**
 	 * @param jawOpenRadians how far the jaw turns when fully open; negative opens it upward (like a lid)
@@ -265,6 +294,8 @@ public final class CharacterModel {
 	/** World and GUI renderers share this lookup. Distances are squared blocks; the original is High's near mesh. */
 	public CharacterModel forDistance(double distanceSquared, ModelGraphics graphics) {
 		return switch (graphics) {
+			case ULTRA -> distanceSquared <= 16 * 16 && this.ultra != null ? this.ultra.near(this)
+				: distanceSquared <= 48 * 48 ? this : distanceSquared <= 96 * 96 ? this.balanced : this.coarse;
 			case HIGH -> distanceSquared <= 28 * 28 ? this : distanceSquared <= 64 * 64 ? this.balanced : this.coarse;
 			case MEDIUM -> distanceSquared <= 12 * 12 ? this.balanced : distanceSquared <= 28 * 28 ? this.coarse : this.distant;
 			case LOW -> distanceSquared <= 12 * 12 ? this.coarse : this.distant;
@@ -287,54 +318,60 @@ public final class CharacterModel {
 
 	/** Once per model load. Each progressively smaller mesh can share unchanged Parts with the previous one. */
 	void makeSimplerCopies() {
-		this.balanced = this.simplified(new ModelDetail(this.height * 0.027F, 3), true);
-		this.coarse = this.balanced.simplified(new ModelDetail(this.height * 0.070F, 1.5F), true);
-		this.distant = this.coarse.simplified(new ModelDetail(this.height * 0.095F, 1), false);
+		this.balanced = this.mapGeometry(new ModelDetail(this.height * 0.027F, 3)::simplify, true);
+		this.coarse = this.balanced.mapGeometry(new ModelDetail(this.height * 0.070F, 1.5F)::simplify, true);
+		this.distant = this.coarse.mapGeometry(new ModelDetail(this.height * 0.095F, 1)::simplify, false);
 	}
 
 	// Smaller cells preserve facial silhouettes, separately animated digits, and arms seen right up against the camera.
 	private static final float BODY_SCALE = 1.0F, FACE_SCALE = 0.7F, FINGER_SCALE = 0.5F, FP_SCALE = 0.60F;
 
-	private CharacterModel simplified(ModelDetail detail, boolean keepFirstPerson) {
+	@FunctionalInterface
+	interface Geometry {
+		Part apply(Part part, float scale);
+
+		default @Nullable Part optional(@Nullable Part part, float scale) {
+			return part == null ? null : this.apply(part, scale);
+		}
+	}
+
+	/** Geometry only: all resolutions use exactly the base joints, anchors, attachments and texture. */
+	CharacterModel mapGeometry(Geometry geometry, boolean keepFirstPerson) {
 		Map<Bone, Part> parts = new EnumMap<>(Bone.class);
-		this.parts.forEach((bone, part) -> parts.put(bone, detail.simplify(part, bone == Bone.HEAD || bone == Bone.JAW ? FACE_SCALE : BODY_SCALE)));
+		this.parts.forEach((bone, part) -> parts.put(bone, geometry.apply(part, bone == Bone.HEAD || bone == Bone.JAW ? FACE_SCALE : BODY_SCALE)));
 		Extras e = this.extras;
 		List<Tail> tails = new ArrayList<>();
 		for (Tail tail : e.tails()) {
-			tails.add(new Tail(detail.simplify(tail.part(), BODY_SCALE), simplify(detail, tail.glow(), FACE_SCALE),
+			tails.add(new Tail(geometry.apply(tail.part(), BODY_SCALE), geometry.optional(tail.glow(), FACE_SCALE),
 				tail.base(), tail.length(), tail.tip(), tail.index()));
 		}
 		FirstPerson fp = e.firstPerson();
-		FirstPerson firstPerson = keepFirstPerson ? new FirstPerson(simplify(detail, fp.rightArm(), FP_SCALE), simplify(detail, fp.leftArm(), FP_SCALE),
-			simplify(detail, fp.middleFinger(), FP_SCALE)) : FirstPerson.NONE;
-		Extras extras = new Extras(simplify(e.madParts(), detail), simplify(e.calmParts(), detail), simplify(detail, e.middleFinger(), FACE_SCALE),
-			e.waddleRadians(), e.headTurn(), e.smoke(), simplify(e.blinkParts(), detail), e.bounce(), simplify(e.glowParts(), detail), tails,
+		FirstPerson firstPerson = keepFirstPerson ? new FirstPerson(geometry.optional(fp.rightArm(), FP_SCALE), geometry.optional(fp.leftArm(), FP_SCALE),
+			geometry.optional(fp.middleFinger(), FP_SCALE)) : FirstPerson.NONE;
+		Extras extras = new Extras(map(e.madParts(), geometry), map(e.calmParts(), geometry), geometry.optional(e.middleFinger(), FACE_SCALE),
+			e.waddleRadians(), e.headTurn(), e.smoke(), map(e.blinkParts(), geometry), e.bounce(), map(e.glowParts(), geometry), tails,
 			e.stance(), e.arms(), e.hideHeldItems(), firstPerson, e.particles(),
-			simplify(e.rightRig(), detail, keepFirstPerson), simplify(e.leftRig(), detail, keepFirstPerson));
+			map(e.rightRig(), geometry, keepFirstPerson), map(e.leftRig(), geometry, keepFirstPerson));
 		return new CharacterModel(parts, this.texture, this.jawOpenRadians, this.hip, this.butt, this.height, extras);
 	}
 
-	private static @Nullable Part simplify(ModelDetail detail, @Nullable Part part, float scale) {
-		return part == null ? null : detail.simplify(part, scale);
-	}
-
-	private static @Nullable ArmRig simplify(@Nullable ArmRig rig, ModelDetail detail, boolean keepFirstPerson) {
+	private static @Nullable ArmRig map(@Nullable ArmRig rig, Geometry geometry, boolean keepFirstPerson) {
 		if (rig == null) {
 			return null;
 		}
 		List<Finger> fingers = new ArrayList<>();
 		for (Finger finger : rig.fingers()) {
-			fingers.add(finger.withParts(detail.simplify(finger.part(), FINGER_SCALE),
-				keepFirstPerson ? simplify(detail, finger.firstPerson(), FINGER_SCALE * FP_SCALE) : null));
+			fingers.add(finger.withParts(geometry.apply(finger.part(), FINGER_SCALE),
+				keepFirstPerson ? geometry.optional(finger.firstPerson(), FINGER_SCALE * FP_SCALE) : null));
 		}
-		return rig.withParts(fingers, simplify(detail, rig.held(), FACE_SCALE), simplify(detail, rig.heldGlow(), FACE_SCALE),
-			keepFirstPerson ? simplify(detail, rig.heldFirstPerson(), FACE_SCALE * FP_SCALE) : null);
+		return rig.withParts(fingers, geometry.optional(rig.held(), FACE_SCALE), geometry.optional(rig.heldGlow(), FACE_SCALE),
+			keepFirstPerson ? geometry.optional(rig.heldFirstPerson(), FACE_SCALE * FP_SCALE) : null);
 	}
 
-	private static Map<Bone, Part> simplify(Map<Bone, Part> parts, ModelDetail detail) {
-		Map<Bone, Part> simpler = new EnumMap<>(Bone.class);
-		parts.forEach((bone, part) -> simpler.put(bone, detail.simplify(part, FACE_SCALE)));
-		return simpler;
+	private static Map<Bone, Part> map(Map<Bone, Part> parts, Geometry geometry) {
+		Map<Bone, Part> mapped = new EnumMap<>(Bone.class);
+		parts.forEach((bone, part) -> mapped.put(bone, geometry.apply(part, FACE_SCALE)));
+		return mapped;
 	}
 
 	public Identifier texture() {

@@ -3,7 +3,7 @@
 	"id": "playercharacters",
 	"version": "${version}",
 	"name": "Player Characters",
-	"description": "Choose how players look on your client, from ordinary skins to 11 animated 3D characters including Skibidi Toilet. Press K to pick characters and set model graphics, and B for 32 emotes. Supports talking mouths with Simple Voice Chat. Character choices are never sent to chat.",
+	"description": "Choose how players look on your client, from ordinary skins to 11 animated 3D characters including Skibidi Toilet. Press K to pick characters and choose Low, Medium, High or Ultra graphics. Ultra adds close-up model detail, first-person hands and enhanced emote motion. Press B for 32 emotes. Supports talking mouths with Simple Voice Chat. Character choices are never sent to chat.",
 	"icon": "assets/playercharacters/icon.png",
 	"environment": "client",
 	"entrypoints": {

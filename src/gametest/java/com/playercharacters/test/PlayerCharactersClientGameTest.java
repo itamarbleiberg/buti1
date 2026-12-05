@@ -8,6 +8,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.playercharacters.CharacterResolver;
 import com.playercharacters.character.CharacterLibrary;
 import com.playercharacters.character.CharacterModel;
+import com.playercharacters.character.CharacterModel.UltraStatus;
 import com.playercharacters.character.PlayerCharacter;
 import com.playercharacters.config.CharacterSettings;
 import com.playercharacters.config.Choice;
@@ -40,6 +41,7 @@ import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -81,7 +83,7 @@ import org.lwjgl.glfw.GLFW;
  * pictures, local character choices, your own emote music, the four-legged wolf and the queen's rifle, graphics tiers,
  * the key binds and the menus. Screenshots end up in the game directory's screenshots folder.
  * <p>
- * Optional system properties: {@code playercharacters.test.v2jar} to {@code playercharacters.test.v8jar}, older jars
+ * Optional system properties: {@code playercharacters.test.v2jar} to {@code playercharacters.test.v9jar}, older jars
  * of the mod, to check that characters folders made by them are brought up to date.
  */
 @SuppressWarnings("UnstableApiUsage")
@@ -146,6 +148,10 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 		if (v8jar != null) {
 			checkUpgradeFromOlder(context, Path.of(v8jar), 8);
 		}
+		String v9jar = System.getProperty("playercharacters.test.v9jar");
+		if (v9jar != null) {
+			checkUpgradeFromOlder(context, Path.of(v9jar), 9);
+		}
 		addSkinCharacter(context);
 
 		try (TestSingleplayerContext world = context.worldBuilder().create()) {
@@ -171,6 +177,7 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 				setChoice(context, Choice.character(id));
 				checkRenderState(context, id, false);
 				context.takeScreenshot(String.format("%02d-friend-%s-quiet", shot++, id.toLowerCase().replace(' ', '-')));
+				checkNearWorld(context, id);
 				try (Talking ignored = Talking.start(FRIEND)) {
 					context.waitTicks(4);
 					checkRenderState(context, id, true);
@@ -483,6 +490,10 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 				client.player.setXRot(15.0F);
 				client.gui.getChat().clearMessages(false); // the chat typed above would cover the arm in the pictures
 			});
+			for (String id : MODELS) {
+				context.runOnClient(client -> CharacterSettings.get().setChoice(self, client.getUser().getName(), Choice.character(id)));
+				checkFirstPersonTiers(context, id);
+			}
 			shot = 60;
 			for (String id : List.of("Alien", "Blue", "Penguin", "White Queen", "Black Wolf", "Skibidi Toilet", "Tester")) {
 				context.runOnClient(client -> CharacterSettings.get().setChoice(self, client.getUser().getName(), Choice.character(id)));
@@ -491,7 +502,6 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 					context.waitTicks(6);
 					check(context.computeOnClient(client -> FirstPersonHands.armsDrawn()) == arms, "in first person, a skin character keeps Minecraft's arm");
 				} else {
-					checkFirstPersonTiers(context, id);
 					int sampled = context.computeOnClient(client -> checkPunch(client.player, id));
 					// Let the real swing finish and a normal game frame replace our isolated test submissions before the screenshot.
 					context.waitFor(client -> !client.player.swinging && FirstPersonHands.armsDrawn() > sampled && FirstPersonHands.lastHandPose().curl[2] < 0.4F, 40);
@@ -584,6 +594,7 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 				context.waitTicks(15);
 				context.takeScreenshot("85-emote-wheel-" + id.toLowerCase().replace(' ', '-'));
 				if (id.equals("Black Wolf")) {
+					checkUltraWheel(context, id);
 					int slot = context.computeOnClient(client -> Emotes.all().indexOf(((EmoteWheelScreen) client.screen).selected()));
 					context.getInput().pressKey(InputConstants.KEY_RIGHT);
 					check(context.computeOnClient(client -> Emotes.all().indexOf(((EmoteWheelScreen) client.screen).selected())) == slot + 8,
@@ -741,7 +752,9 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 			java.util.function.Supplier<long[]> counters = () -> context.computeOnClient(client -> new long[] {
 				System.nanoTime(), worldFrames[0], CharacterModelRenderer.submitCount(), CharacterModelRenderer.emittedVertices(), CharacterModelRenderer.emitNanos()});
 			List<String> ids = Arrays.stream(System.getenv().getOrDefault("PC_CHARS", "Black Wolf,Burger,Skibidi Toilet,Alien,Robot,Frog,Penguin,SpongeBob,Skinny Alien,Blue,White Queen,own skin").split(",")).map(String::strip).toList();
-			List<String> qualities = List.of("high", "low", "medium");
+			// Opt in with PC_BENCH_TIERS=high,ultra; keep the ordinary benchmark's existing tier order.
+			List<ModelGraphics> qualities = Arrays.stream(System.getenv().getOrDefault("PC_BENCH_TIERS", "high,low,medium").split(",", -1))
+				.map(s -> ModelGraphics.valueOf(s.strip().toUpperCase(Locale.ROOT))).toList();
 			int ticks = Integer.parseInt(System.getenv().getOrDefault("PC_BENCH_TICKS", "50"));
 			for (String id : ids) {
 				boolean skin = id.equals("own skin");
@@ -751,23 +764,40 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 					return drawn == null ? "own skin" : drawn.id();
 				});
 				check(resolved.equals(id), "benchmark friend resolves to " + id);
-				List<String> tiers = skin ? List.of(qualities.getFirst()) : qualities;
+				List<ModelGraphics> tiers = skin ? List.of(qualities.getFirst()) : qualities;
 				// Warm every mesh, then measure forward and reverse. Configuration writes happen outside the timed window.
 				for (int round = 0; round <= 2; round++) {
-					for (String quality : round == 2 ? tiers.reversed() : tiers) {
-						context.runOnClient(client -> CharacterSettings.get().setModelGraphics(com.playercharacters.config.ModelGraphics.decode(quality)));
-						context.waitTicks(round == 0 ? 24 : 8);
+					for (ModelGraphics quality : round == 2 ? tiers.reversed() : tiers) {
+						context.runOnClient(client -> CharacterSettings.get().setModelGraphics(quality));
+						boolean nearUltra = !skin && quality == ModelGraphics.ULTRA;
+						int revision = 0;
+						if (nearUltra) {
+							// Let real draws request the companion. A timeout or a High fallback is not an Ultra result.
+							CharacterModel root = CharacterLibrary.get(id).model();
+							context.waitFor(client -> root.ultraStatus() == CharacterModel.UltraStatus.READY || root.ultraStatus() == CharacterModel.UltraStatus.UNAVAILABLE, 400);
+							revision = context.computeOnClient(client -> {
+								double distanceSq = ((EntityRenderState) friendRenderState(client)).distanceToCameraSq;
+								check(root.ultraStatus() == CharacterModel.UltraStatus.READY && distanceSq <= 16 * 16 && root.forDistance(distanceSq, quality) != root,
+									"benchmark needs ready near Ultra (not High fallback) for " + id + ": " + root.ultraStatus());
+								return root.ultraRevision();
+							});
+						}
+						context.waitTicks(round == 0 || tiers.contains(ModelGraphics.ULTRA) ? 24 : 8);
 						if (round == 0) continue;
 						long[] a = counters.get();
 						context.waitTicks(ticks);
 						long[] b = counters.get();
 						long ns = b[0] - a[0], frames = b[1] - a[1], submits = b[2] - a[2], vertices = b[3] - a[3], writeNs = b[4] - a[4];
-						System.out.printf(Locale.ROOT, "BENCH_ROW char=%s tier=%s repeat=%d ns=%d frames=%d submits=%d vertices=%d writeNs=%d fps=%.2f cornersPerSubmit=%.1f writeMsPerSubmit=%.4f%n",
-							id, skin ? "control" : quality, round, ns, frames, submits, vertices, writeNs, frames * 1e9 / ns,
-							submits == 0 ? 0 : (double) vertices / submits, submits == 0 ? 0 : writeNs / 1e6 / submits);
-						if (ns <= 0 || frames < 2 || (skin ? submits != 0 || vertices != 0 || writeNs != 0 : submits != frames || vertices <= 0 || writeNs <= 0)) {
-							throw new AssertionError("Invalid benchmark sample: " + id + "/" + quality + " (see BENCH_ROW)");
+						if (ns <= 0 || frames < 2 || (skin ? submits != 0 || vertices != 0 || writeNs != 0 : submits <= 0 || submits != frames || vertices <= 0 || writeNs <= 0)) {
+							throw new AssertionError("Invalid benchmark sample: " + id + "/" + quality + ": frames=" + frames + ", submits=" + submits + ", vertices=" + vertices + ", writeNs=" + writeNs);
 						}
+						if (nearUltra) {
+							CharacterModel root = CharacterLibrary.get(id).model();
+							check(root.ultraStatus() == CharacterModel.UltraStatus.READY && root.ultraRevision() == revision, "Ultra mesh stayed resident in sample for " + id);
+						}
+						System.out.printf(Locale.ROOT, "BENCH_ROW char=%s tier=%s repeat=%d ns=%d frames=%d submits=%d vertices=%d writeNs=%d fps=%.2f cornersPerSubmit=%.1f writeMsPerSubmit=%.4f ultraRevision=%d%n",
+							id, skin ? "control" : quality.id(), round, ns, frames, submits, vertices, writeNs, frames * 1e9 / ns,
+							submits == 0 ? 0 : (double) vertices / submits, submits == 0 ? 0 : writeNs / 1e6 / submits, revision);
 					}
 				}
 			}
@@ -999,6 +1029,7 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 	/** The examples: eleven 3D characters installed into the clean game directory. */
 	private static void checkExamples(ClientGameTestContext context) {
 		List<String> ids = context.computeOnClient(client -> CharacterLibrary.all().stream().map(PlayerCharacter::id).toList());
+		check(CharacterSettings.get().modelGraphics() == ModelGraphics.MEDIUM, "the fresh profile starts on Medium without opting into Ultra");
 		// Sorted by name: Blue is called "67" now.
 		check(ids.equals(List.of("Blue", "Alien", "Black Wolf", "Burger", "Frog", "Penguin", "Robot", "Skibidi Toilet", "Skinny Alien", "SpongeBob", "White Queen")),
 			"example characters loaded, got " + ids);
@@ -1081,6 +1112,120 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 		int f = full.quadCount(), b = balanced.quadCount(), c = coarse.quadCount(), d = distant.quadCount();
 		check(f > b && b > c && c < f * 0.85 && d < c * 0.8 && d > 300,
 			id + " original/balanced/coarse/distant: " + f + "/" + b + "/" + c + "/" + d + " polygons");
+		double d16 = 16 * 16, d48 = 48 * 48, d96 = 96 * 96;
+		check(full.forDistance(Math.nextUp(d16), ModelGraphics.ULTRA) == full && full.forDistance(d48, ModelGraphics.ULTRA) == full
+			&& full.forDistance(Math.nextUp(d48), ModelGraphics.ULTRA) == balanced && full.forDistance(d96, ModelGraphics.ULTRA) == balanced
+			&& full.forDistance(Math.nextUp(d96), ModelGraphics.ULTRA) == coarse && full.ultraStatus() == UltraStatus.UNREQUESTED,
+			id + " Ultra: beyond 16 original through 48, balanced through 96, then coarse; neither these bands nor the old tiers requested a mesh");
+	}
+
+	/** Let Fabric keep ticking and rendering, including while the worker validates stock bytes in the production jar. */
+	private static void awaitUltra(ClientGameTestContext context, String id, CharacterModel root, UltraStatus expected) {
+		try {
+			context.waitFor(client -> root.ultraStatus() == UltraStatus.READY || root.ultraStatus() == UltraStatus.UNAVAILABLE, 400);
+		} catch (AssertionError e) {
+			throw new AssertionError(id + " Ultra still " + root.ultraStatus() + " after 400 ticks; expected " + expected, e);
+		}
+		check(root.ultraStatus() == expected, id + " Ultra finished " + root.ultraStatus() + " (expected " + expected + ")");
+	}
+
+	private static void checkNearWorld(ClientGameTestContext context, String id) {
+		CharacterModel root = CharacterLibrary.get(id).model();
+		for (ModelGraphics tier : List.of(ModelGraphics.MEDIUM, ModelGraphics.LOW, ModelGraphics.HIGH)) {
+			context.runOnClient(client -> CharacterSettings.get().setModelGraphics(tier));
+			checkWorldDraw(context, root.forDistance(0, tier), id + " near " + tier);
+		}
+		Vec3 near = context.computeOnClient(client -> client.level.getPlayerByUUID(FRIEND).position());
+		if (id.equals("Alien")) {
+			// In first person the camera is above the player's feet. Straddle the cutoff with a real world draw.
+			context.runOnClient(client -> {
+				var friend = client.level.getPlayerByUUID(FRIEND);
+				friend.setPos(client.player.position().add(Vec3.directionFromRotation(0, client.player.getYRot()).scale(15.98)));
+				double cameraSq = ((EntityRenderState) friendRenderState(client)).distanceToCameraSq;
+				check(client.player.distanceToSqr(friend) < 16 * 16 && cameraSq > 16 * 16 && cameraSq < 48 * 48
+					&& Math.abs(cameraSq - client.gameRenderer.getMainCamera().position().distanceToSqr(friend.position())) < 1e-6,
+					"friend within 16 blocks of the player but outside the near camera band (camera distance " + Math.sqrt(cameraSq) + ")");
+				CharacterSettings.get().setModelGraphics(ModelGraphics.ULTRA);
+			});
+			checkWorldDraw(context, root, id + " Ultra outside the camera cutoff");
+		}
+		int revision = context.computeOnClient(client -> {
+			CharacterSettings.get().setModelGraphics(ModelGraphics.ULTRA);
+			var friend = client.level.getPlayerByUUID(FRIEND);
+			friend.setPos(near);
+			double cameraSq = ((EntityRenderState) friendRenderState(client)).distanceToCameraSq;
+			int cold = root.ultraRevision();
+			check(cameraSq > 0 && cameraSq < 16 * 16 && root.ultraStatus() == UltraStatus.UNREQUESTED
+				&& root.forDistance(cameraSq, ModelGraphics.ULTRA) == root, id + " first near Ultra request returns High without preloading");
+			return cold;
+		});
+		awaitUltra(context, id, root, UltraStatus.READY);
+		CharacterModel ultra = root.forDistance(16 * 16, ModelGraphics.ULTRA);
+		check(root.ultraRevision() > revision && ultra == root.forDistance(0, ModelGraphics.ULTRA) && ultra == root.forFirstPerson(ModelGraphics.ULTRA)
+			&& ultra != root && ultra.quadCount() > root.quadCount(), id + " ready Ultra through 16 inclusive: " + ultra.quadCount()
+			+ " world polygons vs High " + root.quadCount() + "; first person reuses the same near mesh");
+		check(sameRig(root, ultra), id + " Ultra keeps High's bones, jaw, hand anchors, articulated fingers, props, tails and emitters");
+		checkWorldDraw(context, ultra, id + " near ULTRA");
+		int ready = root.ultraRevision();
+		context.runOnClient(client -> CharacterSettings.get().setModelGraphics(ModelGraphics.MEDIUM));
+		check(root.ultraStatus() == UltraStatus.UNREQUESTED && root.ultraRevision() > ready && CharacterLibrary.get(id).model() == root,
+			id + " downgrade releases Ultra without replacing its High root");
+	}
+
+	/** Only the quiet friend contributes model vertices here. A blinking frame adds exactly the closed eyelids. */
+	private static void checkWorldDraw(ClientGameTestContext context, CharacterModel mesh, String label) {
+		long[] before = context.computeOnClient(client -> new long[] {CharacterModelRenderer.submitCount(), CharacterModelRenderer.emittedVertices()});
+		context.waitFor(client -> CharacterModelRenderer.submitCount() > before[0], 40);
+		long[] after = context.computeOnClient(client -> new long[] {CharacterModelRenderer.submitCount(), CharacterModelRenderer.emittedVertices()});
+		long draws = after[0] - before[0], vertices = after[1] - before[1];
+		var e = mesh.extras();
+		int blink = e.blinkParts().values().stream().mapToInt(CharacterModel.Part::vertexCount).sum();
+		int idle = mesh.quadCount() * 4 - blink - e.madParts().values().stream().mapToInt(CharacterModel.Part::vertexCount).sum()
+			- (e.middleFinger() == null ? 0 : e.middleFinger().vertexCount());
+		long extra = vertices - draws * idle;
+		check(draws > 0 && idle > 0 && extra >= 0 && extra <= draws * blink && (blink == 0 || extra % blink == 0),
+			label + ": " + draws + " world draws emitted " + vertices + " vertices (" + idle + " per idle draw, +" + blink + " per blink)");
+	}
+
+	private static boolean sameAnchors(CharacterModel.Part a, CharacterModel.Part b) {
+		return a == null || b == null ? a == b : a.pivot().equals(b.pivot()) && Objects.equals(a.hand(), b.hand())
+			&& (a.vertexCount() == 0) == (b.vertexCount() == 0);
+	}
+
+	private static boolean sameRig(CharacterModel high, CharacterModel ultra) {
+		var a = high.extras();
+		var b = ultra.extras();
+		if (!high.texture().equals(ultra.texture()) || high.height() != ultra.height() || high.jawOpenRadians() != ultra.jawOpenRadians()
+			|| !high.hip().equals(ultra.hip()) || !high.butt().equals(ultra.butt()) || a.arms() != b.arms() || a.stance() != b.stance()
+			|| a.hideHeldItems() != b.hideHeldItems() || !Objects.equals(a.smoke(), b.smoke()) || !a.particles().equals(b.particles())
+			|| !a.glowParts().keySet().equals(b.glowParts().keySet()) || a.tails().size() != b.tails().size()
+			|| !sameAnchors(a.middleFinger(), b.middleFinger()) || !sameAnchors(a.firstPerson().middleFinger(), b.firstPerson().middleFinger())) return false;
+		for (var bone : CharacterModel.Bone.values()) {
+			if (!sameAnchors(high.part(bone), ultra.part(bone))) return false;
+		}
+		for (int i = 0; i < a.tails().size(); i++) {
+			var x = a.tails().get(i);
+			var y = b.tails().get(i);
+			if (!x.base().equals(y.base()) || !x.tip().equals(y.tip()) || x.length() != y.length() || x.index() != y.index()
+				|| !sameAnchors(x.part(), y.part()) || !sameAnchors(x.glow(), y.glow())) return false;
+		}
+		for (var side : List.of(CharacterModel.Bone.RIGHT_ARM, CharacterModel.Bone.LEFT_ARM)) {
+			var x = a.rig(side);
+			var y = b.rig(side);
+			if (x == null || y == null || !x.shoulder().equals(y.shoulder()) || !x.elbow().equals(y.elbow()) || !x.wrist().equals(y.wrist())
+				|| !x.hinge().equals(y.hinge()) || x.blend() != y.blend() || x.fingers().size() != y.fingers().size()
+				|| !sameAnchors(x.held(), y.held()) || !sameAnchors(x.heldGlow(), y.heldGlow()) || !sameAnchors(x.heldFirstPerson(), y.heldFirstPerson())) return false;
+			var fp = side == CharacterModel.Bone.RIGHT_ARM ? a.firstPerson().rightArm() : a.firstPerson().leftArm();
+			var near = side == CharacterModel.Bone.RIGHT_ARM ? b.firstPerson().rightArm() : b.firstPerson().leftArm();
+			if (!sameAnchors(fp, near) || near.vertexCount() <= fp.vertexCount()) return false;
+			for (var f : x.fingers()) {
+				var g = y.finger(f.role());
+				if (g == null || !f.base().equals(g.base()) || !f.axis().equals(g.axis()) || !f.bend().equals(g.bend()) || f.length() != g.length()
+					|| f.rigid() != g.rigid() || !Arrays.equals(f.joints(), g.joints()) || !Arrays.equals(f.angles(), g.angles())
+					|| !sameAnchors(f.part(), g.part()) || !sameAnchors(f.firstPerson(), g.firstPerson())) return false;
+			}
+		}
+		return true;
 	}
 
 	/**
@@ -1191,7 +1336,16 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 			"upgrade: SpongeBob and the skinny alien of version 4 were updated");
 		check(CharacterLibrary.get("Penguin").displayName().equals("Pingu") && CharacterLibrary.get("Penguin").model().extras().smoke() == null,
 			"upgrade: the penguin with changed settings was kept as it was, model too");
+		CharacterModel edited = CharacterLibrary.get("Penguin").model();
 		context.runOnClient(client -> {
+			CharacterSettings.get().setModelGraphics(ModelGraphics.ULTRA);
+			check(edited.forFirstPerson(ModelGraphics.ULTRA) == edited, "edited Penguin initially falls back to its own High arm");
+		});
+		awaitUltra(context, "edited Penguin", edited, UltraStatus.UNAVAILABLE);
+		check(edited.forDistance(0, ModelGraphics.ULTRA) == edited && edited.forFirstPerson(ModelGraphics.ULTRA) == edited && edited.ultraRevision() == 0,
+			"a user-edited Penguin without a companion keeps its own High world and first-person geometry");
+		context.runOnClient(client -> {
+			CharacterSettings.get().setModelGraphics(ModelGraphics.MEDIUM);
 			try (InputStream in = Files.newInputStream(FabricLoader.getInstance().getModContainer("playercharacters").orElseThrow()
 				.findPath("assets/playercharacters/examples/Penguin/character.json").orElseThrow())) {
 				Files.write(folder.resolve("Penguin").resolve("character.json"), in.readAllBytes());
@@ -1230,15 +1384,27 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 		check(CharacterLibrary.problems().isEmpty() && CharacterLibrary.all().size() == MODELS.size(), "upgrade from 5: eleven characters and no problems");
 	}
 
-	/** Puts the examples back the way an older version left them: every one of them is updated. */
+	/** Older examples update; a v9 profile keeps its original triplets and its chosen graphics and player settings. */
 	private static void checkUpgradeFromOlder(ClientGameTestContext context, Path jarFile, int version) {
 		Path folder = CharacterLibrary.folder();
+		String originalSettings = readString(settingsFile());
 		List<String> examples = new ArrayList<>(List.of("Alien", "Robot", "Frog", "Burger", "Penguin", "SpongeBob", "Skinny Alien", "Blue"));
 		if (version >= 7) {
 			examples.addAll(List.of("White Queen", "Black Wolf"));
 		}
+		if (version == 9) examples.add("Skibidi Toilet");
 		context.runOnClient(client -> {
 			try (java.nio.file.FileSystem jar = java.nio.file.FileSystems.newFileSystem(jarFile)) {
+				if (version == 9) {
+					Files.copy(jar.getPath("assets/playercharacters/examples/README.txt"), folder.resolve("README.txt"),
+						java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+					Files.writeString(folder.resolve(".examples"), V8_MARKER + "Skibidi Toilet\n");
+					String settings = """
+						{"modelGraphics":"high","talkingMouths":false,"defaultCharacter":"character:Robot",
+						 "players":{"%s":{"name":"Friend","character":"character:Frog"}}}
+						""".formatted(FRIEND);
+					Files.writeString(settingsFile(), settings);
+				}
 				if (version == 8) {
 					// V8 shipped ten models and had never recorded the new installation key.
 					Path toilet = folder.resolve("Skibidi Toilet");
@@ -1259,6 +1425,27 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 			}
 			CharacterLibrary.reload();
 		});
+		if (version == 9) {
+			try (var jar = java.nio.file.FileSystems.newFileSystem(jarFile)) {
+				for (String example : examples) {
+					for (String file : MODEL_FILES) {
+						check(Files.mismatch(folder.resolve(example).resolve(file), jar.getPath("assets/playercharacters/examples/" + example + "/" + file)) == -1,
+							"upgrade from 9: installed " + example + "/" + file + " remains byte-identical to the shipped v9 jar");
+					}
+				}
+			} catch (IOException e) {
+				throw new AssertionError("Couldn't compare the v9 install", e);
+			}
+			context.runOnClient(client -> {
+				CharacterSettings settings = CharacterSettings.get();
+				settings.load();
+				check(settings.modelGraphics() == ModelGraphics.HIGH && !settings.talkingMouths() && settings.defaultChoice().equals(Choice.character("Robot"))
+					&& settings.choiceFor(FRIEND).equals(Choice.character("Frog")) && readString(folder.resolve(".examples")).equals(V8_MARKER + "Skibidi Toilet\n")
+					&& readString(folder.resolve("README.txt")).equals(readString(bundledPath("README.txt"))),
+					"upgrade from 9: updates the stock guide but keeps High, mouth preference, local choices and the original install marker");
+				loadSettings(originalSettings);
+			});
+		}
 		for (String example : examples) {
 			check(matchesBundledModel(folder, example), "upgrade from " + version + ": " + example + " matches bundled model, settings and icon");
 		}
@@ -1341,11 +1528,13 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 		HumanoidArm side = context.computeOnClient(client -> client.player.getMainArm());
 		var drawn = new EnumMap<ModelGraphics, Integer>(ModelGraphics.class);
 		// End on Medium for the following punch, gesture and screenshot, just like the default client.
-		for (ModelGraphics tier : List.of(ModelGraphics.HIGH, ModelGraphics.LOW, ModelGraphics.MEDIUM)) {
-			int before = context.computeOnClient(client -> {
-				CharacterSettings.get().setModelGraphics(tier);
-				return FirstPersonHands.armsDrawn();
-			});
+		for (ModelGraphics tier : List.of(ModelGraphics.HIGH, ModelGraphics.ULTRA, ModelGraphics.LOW, ModelGraphics.MEDIUM)) {
+			context.runOnClient(client -> CharacterSettings.get().setModelGraphics(tier));
+			if (tier == ModelGraphics.ULTRA) {
+				// No friend, screen or third-person self here: the real empty-hand draw must request the mesh.
+				awaitUltra(context, id + " first person", full, UltraStatus.READY);
+			}
+			int before = context.computeOnClient(client -> FirstPersonHands.armsDrawn());
 			context.waitFor(client -> FirstPersonHands.armsDrawn() > before, 40);
 			var fp = (tier == ModelGraphics.HIGH ? full : full.forDistance(0, tier)).extras().firstPerson();
 			int expected = (side == HumanoidArm.RIGHT ? fp.rightArm() : fp.leftArm()).vertexCount();
@@ -1353,8 +1542,9 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 			drawn.put(tier, actual);
 			check(expected > 0 && actual == expected, id + " " + tier + " first-person " + side + " arm: drew " + actual + " vertices, expected " + expected);
 		}
-		check(drawn.get(ModelGraphics.LOW) < drawn.get(ModelGraphics.MEDIUM) && drawn.get(ModelGraphics.MEDIUM) < drawn.get(ModelGraphics.HIGH),
-			id + " first-person vertices decrease from the authored High grip to Medium to Low: " + drawn);
+		check(drawn.get(ModelGraphics.LOW) < drawn.get(ModelGraphics.MEDIUM) && drawn.get(ModelGraphics.MEDIUM) < drawn.get(ModelGraphics.HIGH)
+			&& drawn.get(ModelGraphics.HIGH) < drawn.get(ModelGraphics.ULTRA),
+			id + " first-person vertices decrease from ready Ultra to authored High to Medium to Low: " + drawn);
 	}
 
 	/** Sample the production arm submission on the render thread: no tick or partial frame can land between samples. */
@@ -1415,8 +1605,42 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 
 	/** Zero new frozen renders is a cache hit only if the wheel still submits every occupied slice. */
 	private static void checkWarmSlices(ClientGameTestContext context, int drawnBefore, String message) {
-		check(context.computeOnClient(client -> ((EmoteWheelScreen) client.screen).iconsShown() == 8 && EmoteIconRenderer.drawnCount() == drawnBefore),
-			message + " (8 submitted, 0 new frozen draws)");
+		checkSliceDraws(context, drawnBefore, 0, message);
+	}
+
+	private static int checkSliceDraws(ClientGameTestContext context, int before, int expected, String message) {
+		int[] counts = context.computeOnClient(client -> new int[] {((EmoteWheelScreen) client.screen).iconsShown(), EmoteIconRenderer.drawnCount()});
+		int delta = counts[1] - before;
+		check(counts[0] == 8 && delta == expected, message + " (" + counts[0] + " submitted, " + delta + " new frozen draws; expected " + expected + ")");
+		return counts[1];
+	}
+
+	private static void checkUltraWheel(ClientGameTestContext context, String id) {
+		CharacterModel root = CharacterLibrary.get(id).model();
+		// No friend or third-person self. Hold an ordinary item so the empty-hand renderer cannot request Ultra
+		// ahead of the wheel. All eight initial recipes thus see the cold revision, regardless of worker speed.
+		int bare = context.computeOnClient(client -> {
+			client.player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STICK));
+			return EmoteIconRenderer.drawnCount();
+		});
+		context.waitTicks(12);
+		checkSliceDraws(context, bare, 8, "equipping an item invalidates exactly the eight visible pictures");
+		int baseline = context.computeOnClient(client -> {
+			check(client.options.getCameraType() == CameraType.FIRST_PERSON && root.ultraStatus() == UltraStatus.UNREQUESTED,
+				id + " wheel begins with an unrequested mesh in first person");
+			CharacterSettings.get().setModelGraphics(ModelGraphics.ULTRA);
+			return EmoteIconRenderer.drawnCount();
+		});
+		awaitUltra(context, id + " wheel", root, UltraStatus.READY);
+		context.waitFor(client -> EmoteIconRenderer.drawnCount() >= baseline + 16, 80);
+		int ready = checkSliceDraws(context, baseline, 16, "wheel redrew eight on tier change, then exactly eight on Ultra readiness");
+		context.waitTicks(10);
+		checkWarmSlices(context, ready, "the animated Ultra hub does not invalidate warm slices");
+		context.takeScreenshot("85-emote-wheel-black-wolf-ultra");
+		context.runOnClient(client -> CharacterSettings.get().setModelGraphics(ModelGraphics.MEDIUM));
+		context.waitTicks(10);
+		checkSliceDraws(context, ready, 8, "returning to Medium replaces the eight Ultra pictures once");
+		context.runOnClient(client -> client.player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY));
 	}
 
 	private static CycleButton<?> graphicsButton(Minecraft client) {
@@ -1432,12 +1656,21 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 		return FabricLoader.getInstance().getConfigDir().resolve("playercharacters.json");
 	}
 
+	private static void loadSettings(String json) {
+		try {
+			Files.writeString(settingsFile(), json);
+			CharacterSettings.get().load();
+		} catch (IOException e) {
+			throw new AssertionError("Couldn't round-trip playercharacters.json", e);
+		}
+	}
+
 	private static void checkMenuTier(ClientGameTestContext context, ModelGraphics tier) {
 		String id = tier.name().toLowerCase(Locale.ROOT);
 		check(context.computeOnClient(client -> {
 			CycleButton<?> button = graphicsButton(client);
-			return button.getValue() == tier && CharacterSettings.get().modelGraphics() == tier
-				&& button.getMessage().getString().endsWith(Component.translatable("playercharacters.graphics." + id).getString());
+			String label = id.substring(0, 1).toUpperCase(Locale.ROOT) + id.substring(1);
+			return button.getValue() == tier && CharacterSettings.get().modelGraphics() == tier && button.getMessage().getString().endsWith(": " + label);
 		}) && JsonParser.parseString(readString(settingsFile())).getAsJsonObject().get("modelGraphics").getAsString().equals(id),
 			"graphics menu shows " + tier + ", renderer setting agrees and JSON contains " + id);
 	}
@@ -1449,29 +1682,39 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 		String savedHigh = readString(settingsFile());
 		context.takeScreenshot("52a-menu-graphics-high");
 		clickWidget(context, PlayerCharactersClientGameTest::graphicsButton);
+		checkMenuTier(context, ModelGraphics.ULTRA);
+		String savedUltra = readString(settingsFile());
+		clickWidget(context, PlayerCharactersClientGameTest::graphicsButton);
 		checkMenuTier(context, ModelGraphics.LOW);
 		String savedLow = readString(settingsFile());
+		clickWidget(context, PlayerCharactersClientGameTest::graphicsButton);
+		checkMenuTier(context, ModelGraphics.MEDIUM);
 		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
 		context.waitFor(client -> client.screen == null, 40);
 		context.runOnClient(client -> {
-			// Older configs didn't have modelGraphics. Load one while the live setting is Low, then load the exact GUI-saved bytes.
+			loadSettings(savedLow);
+			check(CharacterSettings.get().modelGraphics() == ModelGraphics.LOW, "Low saved by the menu reloads over live Medium");
 			JsonObject legacy = JsonParser.parseString(savedLow).getAsJsonObject();
 			legacy.remove("modelGraphics");
 			legacy.addProperty("othersPicks", true);
-			try {
-				Files.writeString(settingsFile(), legacy.toString());
-				CharacterSettings.get().load();
-				check(CharacterSettings.get().modelGraphics() == ModelGraphics.MEDIUM && CharacterResolver.characterFor(FRIEND) == CharacterLibrary.get("Alien")
-					&& CharacterResolver.characterFor(client.player.getUUID()) == CharacterLibrary.get("Burger"), "v8 config defaults to Medium and keeps both local picks");
-				Files.writeString(settingsFile(), savedHigh);
-				CharacterSettings.get().load();
-				check(CharacterSettings.get().modelGraphics() == ModelGraphics.HIGH, "High saved by the menu reloads from disk over live Medium");
-				Files.writeString(settingsFile(), savedLow);
-				CharacterSettings.get().load();
-			} catch (IOException e) {
-				throw new AssertionError("Couldn't round-trip menu settings", e);
-			}
+			loadSettings(legacy.toString());
+			check(CharacterSettings.get().modelGraphics() == ModelGraphics.MEDIUM && CharacterResolver.characterFor(FRIEND) == CharacterLibrary.get("Alien")
+				&& CharacterResolver.characterFor(client.player.getUUID()) == CharacterLibrary.get("Burger"), "v8 config defaults to Medium and keeps both local picks");
+			loadSettings(savedHigh);
+			check(CharacterSettings.get().modelGraphics() == ModelGraphics.HIGH, "High saved by the menu reloads from disk over live Medium");
+			legacy.addProperty("modelGraphics", "unknown-tier");
+			loadSettings(legacy.toString());
+			check(CharacterSettings.get().modelGraphics() == ModelGraphics.MEDIUM && CharacterResolver.characterFor(FRIEND) == CharacterLibrary.get("Alien")
+				&& CharacterResolver.characterFor(client.player.getUUID()) == CharacterLibrary.get("Burger"), "unknown graphics falls back to Medium and keeps both local picks");
+			loadSettings(savedUltra);
 		});
+		context.getInput().pressKey(InputConstants.KEY_K);
+		context.waitForScreen(CharacterMenuScreen.class);
+		checkMenuTier(context, ModelGraphics.ULTRA);
+		context.takeScreenshot("52c-menu-reopened-ultra");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitFor(client -> client.screen == null, 40);
+		context.runOnClient(client -> loadSettings(savedLow));
 		context.getInput().pressKey(InputConstants.KEY_K);
 		context.waitForScreen(CharacterMenuScreen.class);
 		checkMenuTier(context, ModelGraphics.LOW);

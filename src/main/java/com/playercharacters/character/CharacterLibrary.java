@@ -24,6 +24,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import net.minecraft.client.Minecraft;
@@ -47,6 +48,8 @@ public final class CharacterLibrary {
 	private static final Path FOLDER = FabricLoader.getInstance().getConfigDir().resolve(PlayerCharactersClient.MOD_ID).resolve("characters");
 	/** Lists the examples that were already put in the folder once, so deleted ones don't come back. */
 	private static final String EXAMPLES_MARKER = ".examples";
+	// No base model changes in v10, so stock v9 installations only need the new Ultra authoring guide.
+	private static final String V9_GUIDE_SHA256 = "ff154bbc31f9a902630762f06ecc629d6c65a82e5b5a1c193f77764e123109c5";
 	private static final Map<String, List<String>> EXAMPLES = new LinkedHashMap<>();
 	/**
 	 * Files of older examples that a newer example takes the place of, with their SHA-256. They are deleted when the
@@ -176,6 +179,32 @@ public final class CharacterLibrary {
 		return List.of(folder + "/model.obj", folder + "/character.json", folder + "/icon.png");
 	}
 
+	record StockModel(Path model, Path rig, Path detail) {}
+
+	/** Only called by the Ultra worker. Names identify candidates, never prove stock geometry. Compare actual bytes
+	 * (including rig settings), not dates, file sizes, display names or the installation marker. */
+	static @Nullable StockModel bundledUltra(Path folder) throws IOException {
+		String id = folder.getFileName().toString();
+		if (!EXAMPLES.containsValue(modelFiles(id))) {
+			return null;
+		}
+		ModContainer mod = FabricLoader.getInstance().getModContainer(PlayerCharactersClient.MOD_ID).orElseThrow();
+		String assets = "assets/" + PlayerCharactersClient.MOD_ID + "/";
+		Path detail = mod.findPath(assets + "ultra/" + id + "/detail.obj.gz").orElse(null);
+		if (detail == null) {
+			return null;
+		}
+		String example = assets + "examples/" + id + "/";
+		Path model = mod.findPath(example + ModelCharacterLoader.MODEL_FILE).orElse(null);
+		Path rig = mod.findPath(example + "character.json").orElse(null);
+		return model != null && rig != null && identical(folder.resolve(ModelCharacterLoader.MODEL_FILE), model)
+			&& identical(folder.resolve("character.json"), rig) ? new StockModel(model, rig, detail) : null;
+	}
+
+	private static boolean identical(Path installed, Path bundled) throws IOException {
+		return Files.isRegularFile(installed) && Files.size(installed) == Files.size(bundled) && Files.mismatch(installed, bundled) == -1;
+	}
+
 	private static volatile List<PlayerCharacter> characters = List.of();
 	private static volatile Map<String, PlayerCharacter> byId = Map.of();
 	private static volatile List<String> problems = List.of();
@@ -183,6 +212,23 @@ public final class CharacterLibrary {
 	private static int generation;
 
 	private CharacterLibrary() {
+	}
+
+	static {
+		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> releaseUltraMeshes());
+	}
+
+	/** Downgrade/disconnect: discard optional data and cancel work, without replacing characters or textures. */
+	public static void releaseUltraMeshes() {
+		releaseUltraMeshes(false);
+	}
+
+	private static void releaseUltraMeshes(boolean retire) {
+		for (PlayerCharacter character : characters) {
+			if (character.model() != null) {
+				character.model().releaseUltra(retire);
+			}
+		}
 	}
 
 	public static Path folder() {
@@ -211,6 +257,7 @@ public final class CharacterLibrary {
 
 	/** (Re)loads every character. Must run on the render thread because it uploads textures. */
 	public static void reload() {
+		releaseUltraMeshes(true); // Old root references must never start or publish a load in the new library.
 		TextureManager textureManager = Minecraft.getInstance().getTextureManager();
 		installExamples();
 
@@ -402,11 +449,14 @@ public final class CharacterLibrary {
 					}
 				}
 			}
-			if (changed) {
+			Path guide = FOLDER.resolve("README.txt");
+			if (changed || V9_GUIDE_SHA256.equals(sha256(guide))) {
 				Optional<Path> readme = mod.get().findPath("assets/" + PlayerCharactersClient.MOD_ID + "/examples/README.txt");
 				if (readme.isPresent()) {
-					Files.copy(readme.get(), FOLDER.resolve("README.txt"), StandardCopyOption.REPLACE_EXISTING);
+					Files.copy(readme.get(), guide, StandardCopyOption.REPLACE_EXISTING);
 				}
+			}
+			if (changed) {
 				Files.write(marker, installed, StandardCharsets.UTF_8);
 			}
 		} catch (IOException e) {

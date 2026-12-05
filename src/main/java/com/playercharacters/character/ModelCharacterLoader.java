@@ -5,6 +5,7 @@ import com.google.gson.JsonParseException;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.playercharacters.PlayerCharactersClient;
 import it.unimi.dsi.fastutil.floats.FloatArrayList;
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.Reader;
@@ -14,10 +15,15 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.minecraft.client.renderer.texture.DynamicTexture;
@@ -177,7 +183,7 @@ final class ModelCharacterLoader {
 			}
 		}
 
-		CharacterModel model = build(obj, options, texture, id, problems);
+		CharacterModel model = build(obj, options, texture, folder, problems);
 		model.makeSimplerCopies();
 		if (model.part(CharacterModel.Bone.JAW) == null) {
 			problems.add(id + "/model.obj: no part called \"jaw\", so the mouth won't move");
@@ -210,21 +216,14 @@ final class ModelCharacterLoader {
 
 	// ------------------------------------------------------------------ building
 
-	private static CharacterModel build(Obj obj, Options options, Identifier texture, String id, List<String> problems) throws IOException {
+	private static CharacterModel build(Obj obj, Options options, Identifier texture, Path folder, List<String> problems) throws IOException {
+		String id = folder.getFileName().toString();
 		double turn = Math.toRadians(options.turn == null ? 0 : options.turn);
 		float cos = (float) Math.cos(turn);
 		float sin = (float) Math.sin(turn);
 
 		// Turn the model, then find how tall it is and where its feet are. First-person arms don't count.
-		Map<Slot, List<Obj.Face>> facesBySlot = new LinkedHashMap<>();
-		int quads = 0;
-		for (Obj.Face face : obj.faces) {
-			facesBySlot.computeIfAbsent(slotFor(face.group), b -> new ArrayList<>()).add(face);
-			quads += face.corners.length <= 4 ? 1 : face.corners.length - 2;
-		}
-		if (quads > MAX_QUADS) {
-			throw new IOException("model.obj is too detailed (" + quads + " polygons, the limit is " + MAX_QUADS + ")");
-		}
+		Map<Slot, List<Obj.Face>> facesBySlot = groupBySlot(obj);
 		float minY = Float.MAX_VALUE;
 		float maxY = -Float.MAX_VALUE;
 		for (Map.Entry<Slot, List<Obj.Face>> entry : facesBySlot.entrySet()) {
@@ -353,7 +352,18 @@ final class ModelCharacterLoader {
 		CharacterModel.Extras extras = new CharacterModel.Extras(mad, calm, middleFinger, (float) Math.toRadians(waddle), headTurn, smoke, blink, bounce,
 			glow, List.copyOf(tails.values()), stance, arms, Boolean.TRUE.equals(options.hide_held_items),
 			new CharacterModel.FirstPerson(fpRight, fpLeft, fpFinger), emitters, rightRig, leftRig);
-		return new CharacterModel(parts, texture, (float) Math.toRadians(jawDegrees), hip, butt, height * scale, extras);
+		CharacterModel model = new CharacterModel(parts, texture, (float) Math.toRadians(jawDegrees), hip, butt, height * scale, extras);
+		model.setUltraSource(new UltraSource(folder, options, t, obj.quads, List.copyOf(obj.originals)));
+		return model;
+	}
+
+	private static Map<Slot, List<Obj.Face>> groupBySlot(Obj obj) {
+		Map<Slot, List<Obj.Face>> slots = new LinkedHashMap<>();
+		Map<String, List<Obj.Face>> byName = new HashMap<>();
+		for (Obj.Face face : obj.faces) {
+			byName.computeIfAbsent(face.group, name -> slots.computeIfAbsent(slotFor(name), slot -> new ArrayList<>())).add(face);
+		}
+		return slots;
 	}
 
 	private static boolean isFirstPerson(Kind kind) {
@@ -678,65 +688,33 @@ final class ModelCharacterLoader {
 		return new Vector3f(hip.x, hip.y - 0.05F, back + 0.02F);
 	}
 
-	private static CharacterModel.Part buildPart(Obj obj, List<Obj.Face> faces, CharacterModel.Bone bone, @Nullable PartOptions options, Transform t) {
-		List<Obj.Corner[]> quads = new ArrayList<>();
+	private static List<GroupRun> objectRuns(List<Obj.Face> faces) {
+		// A runtime Part can combine multiple literal OBJ names (e.g. head and head_hat).
+		List<GroupRun> runs = new ArrayList<>();
+		String group = faces.getFirst().group;
+		int runQuads = 0;
 		for (Obj.Face face : faces) {
-			Obj.Corner[] c = face.corners;
-			if (c.length == 3) {
-				quads.add(new Obj.Corner[] {c[0], c[1], c[2], c[2]});
-			} else if (c.length == 4) {
-				quads.add(c);
-			} else {
-				for (int i = 1; i < c.length - 1; i++) {
-					quads.add(new Obj.Corner[] {c[0], c[i], c[i + 1], c[i + 1]});
-				}
+			if (!group.equals(face.group)) {
+				runs.add(new GroupRun(group, runQuads));
+				group = face.group;
+				runQuads = 0;
 			}
+			runQuads += face.quads();
 		}
+		runs.add(new GroupRun(group, runQuads));
+		return List.copyOf(runs);
+	}
 
-		float[] vertices = new float[quads.size() * 4 * 8];
-		int[] colors = new int[quads.size() * 4];
+	private static CharacterModel.Part buildPart(Obj obj, List<Obj.Face> faces, CharacterModel.Bone bone, @Nullable PartOptions options, Transform t) {
+		List<GroupRun> runs = objectRuns(faces);
+		int quads = 0;
+		for (GroupRun run : runs) { quads += run.quads; }
+		float[] vertices = new float[quads * 32];
+		int[] colors = new int[quads * 4];
 		float[] min = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE};
 		float[] max = {-Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
-		int v = 0;
-		for (Obj.Corner[] quad : quads) {
-			float[] flatNormal = null;
-			for (Obj.Corner corner : quad) {
-				float[] p = obj.positions.get(corner.position);
-				for (int axis = 0; axis < 3; axis++) {
-					min[axis] = Math.min(min[axis], t.turnedAxis(p, axis));
-					max[axis] = Math.max(max[axis], t.turnedAxis(p, axis));
-				}
-				Vector3f mp = t.point(p[0], p[1], p[2]);
-				float[] n;
-				if (corner.normal >= 0) {
-					n = obj.normals.get(corner.normal);
-				} else {
-					if (flatNormal == null) {
-						flatNormal = faceNormal(obj, quad);
-					}
-					n = flatNormal;
-				}
-				Vector3f mn = t.direction(n[0], n[1], n[2]);
-				float u = 0;
-				float tv = 0;
-				if (corner.uv >= 0) {
-					float[] uv = obj.uvs.get(corner.uv);
-					u = uv[0];
-					tv = 1 - uv[1];
-				}
-				int o = v * 8;
-				vertices[o] = mp.x;
-				vertices[o + 1] = mp.y;
-				vertices[o + 2] = mp.z;
-				vertices[o + 3] = mn.x;
-				vertices[o + 4] = mn.y;
-				vertices[o + 5] = mn.z;
-				vertices[o + 6] = u;
-				vertices[o + 7] = tv;
-				colors[v] = obj.colors.get(corner.position);
-				v++;
-			}
-		}
+		writeFaces(obj, faces, t, vertices, colors, 0, min, max, null);
+		obj.originals.add(new Original(vertices, colors, runs));
 
 		// Default joints from the part's size: legs and arms hang from their top, the head sits on its bottom,
 		// the jaw hinges at its top back.
@@ -756,6 +734,59 @@ final class ModelCharacterLoader {
 			hand = h != null ? t.point(h[0], h[1], h[2]) : t.turnedPoint(new float[] {cx, min[1] + (max[1] - min[1]) * 0.12F, max[2]});
 		}
 		return new CharacterModel.Part(vertices, colors, pivotModel, hand);
+	}
+
+	/** Shared OBJ packing. A sidecar uses the base transform, but never computes bounds, feet, joints or a grip. */
+	private static int writeFaces(Obj obj, List<Obj.Face> faces, Transform t, float[] vertices, int[] colors, int v,
+		float @Nullable [] min, float @Nullable [] max, @Nullable BooleanSupplier canceled) {
+		Obj.Corner[] quad = new Obj.Corner[4];
+		for (Obj.Face face : faces) {
+			if (canceled != null && canceled.getAsBoolean()) { throw new CancellationException(); }
+			Obj.Corner[] c = face.corners;
+			for (int i = 0; i < face.quads(); i++) {
+				quad[0] = c[0];
+				quad[1] = c[i + 1];
+				quad[2] = c[i + 2];
+				quad[3] = c.length == 4 ? c[3] : quad[2];
+				float[] flatNormal = null;
+				for (Obj.Corner corner : quad) {
+					float[] p = obj.positions.get(corner.position);
+					if (min != null && max != null) {
+						for (int axis = 0; axis < 3; axis++) {
+							float a = t.turnedAxis(p, axis);
+							min[axis] = Math.min(min[axis], a);
+							max[axis] = Math.max(max[axis], a);
+						}
+					}
+					Vector3f mp = t.point(p[0], p[1], p[2]);
+					float[] n;
+					if (corner.normal >= 0) {
+						n = obj.normals.get(corner.normal);
+					} else {
+						if (flatNormal == null) { flatNormal = faceNormal(obj, quad); }
+						n = flatNormal;
+					}
+					Vector3f mn = t.direction(n[0], n[1], n[2]);
+					if (min == null && (!mp.isFinite() || !mn.isFinite())) {
+						throw new IllegalArgumentException("Non-finite Ultra geometry in " + face.group);
+					}
+					int o = v * 8;
+					vertices[o] = mp.x;
+					vertices[o + 1] = mp.y;
+					vertices[o + 2] = mp.z;
+					vertices[o + 3] = mn.x;
+					vertices[o + 4] = mn.y;
+					vertices[o + 5] = mn.z;
+					if (corner.uv >= 0) {
+						float[] uv = obj.uvs.get(corner.uv);
+						vertices[o + 6] = uv[0];
+						vertices[o + 7] = 1 - uv[1];
+					}
+					colors[v++] = obj.colors.get(corner.position);
+				}
+			}
+		}
+		return v;
 	}
 
 	private static float[] faceNormal(Obj obj, Obj.Corner[] quad) {
@@ -829,6 +860,103 @@ final class ModelCharacterLoader {
 		}
 	}
 
+	// ------------------------------------------------------------------ optional, geometry-only Ultra mesh
+
+	private record GroupRun(String name, int quads) {}
+	private record Original(float[] vertices, int[] colors, List<GroupRun> runs) {}
+	private record Packed(float[] vertices, int[] colors) {}
+
+	/** Small provenance alongside High: its exact transform and literal object ranges in already-owned arrays.
+	 * No file checks, parsed OBJ, patch vertices or new textures are retained here. */
+	record UltraSource(Path folder, Options options, Transform transform, int baseQuads, List<Original> originals) {
+		private static final int MAX_COMBINED_QUADS = 160_000;
+
+		/** The files on disk can be restored to stock between library reload and this request. Check the
+		 * geometry/rig actually on screen, not just those files. Replay trusted base faces one part at a time
+		 * against the original packed arrays; no second rig, texture, LOD chain or full-file snapshot. */
+		boolean matchesLoadedBase(CharacterLibrary.StockModel stock, BooleanSupplier canceled) throws IOException {
+			try (Reader reader = Files.newBufferedReader(stock.rig(), StandardCharsets.UTF_8)) {
+				Options rig = GSON.fromJson(reader, Options.class);
+				if (!GSON.toJsonTree(this.options).equals(GSON.toJsonTree(rig))) { return false; }
+			}
+			Obj reference = Obj.parse(stock.model(), canceled);
+			if (reference.quads != this.baseQuads) { return false; }
+			Map<Slot, List<Obj.Face>> slots = groupBySlot(reference);
+			for (Original part : this.originals) {
+				List<Obj.Face> faces = slots.remove(slotFor(part.runs.getFirst().name));
+				if (faces == null || !objectRuns(faces).equals(part.runs)) { return false; }
+				float[] vertices = new float[part.vertices.length];
+				int[] colors = new int[part.colors.length];
+				writeFaces(reference, faces, this.transform, vertices, colors, 0, null, null, canceled);
+				if (!Arrays.equals(vertices, part.vertices) || !Arrays.equals(colors, part.colors)) { return false; }
+			}
+			return slots.isEmpty();
+		}
+
+		UltraMeshCache.@Nullable Baked load(CharacterModel root, BooleanSupplier canceled) throws IOException {
+			Obj patch = UltraMeshFiles.read(this, canceled);
+			if (patch == null) { return null; }
+			if (patch.faces.isEmpty()) { throw new IOException("Ultra OBJ has no faces"); }
+			Map<String, List<Obj.Face>> groups = new HashMap<>();
+			Map<String, Integer> counts = new HashMap<>();
+			for (Obj.Face face : patch.faces) {
+				groups.computeIfAbsent(face.group, key -> new ArrayList<>()).add(face);
+				counts.merge(face.group, face.quads(), Integer::sum);
+			}
+			// Include FP, fingers, overlays and props; subtract only the literal objects actually replaced.
+			int total = this.baseQuads + patch.quads;
+			var unmatched = new HashSet<>(groups.keySet());
+			for (Original part : this.originals) {
+				for (GroupRun run : part.runs) {
+					if (groups.containsKey(run.name)) {
+						unmatched.remove(run.name);
+						total -= run.quads;
+					}
+				}
+			}
+			if (!unmatched.isEmpty()) { throw new IOException("Unknown Ultra object: " + unmatched.iterator().next()); }
+			if (total > MAX_COMBINED_QUADS) { throw new IOException("Combined Ultra mesh exceeds " + MAX_COMBINED_QUADS + " quads"); }
+
+			Map<float[], Packed> changes = new IdentityHashMap<>();
+			int allocated = 0;
+			for (Original part : this.originals) {
+				int quads = part.colors.length / 4;
+				var replaced = new HashSet<String>();
+				for (GroupRun run : part.runs) {
+					Integer count = counts.get(run.name);
+					if (count != null) {
+						quads -= run.quads;
+						if (replaced.add(run.name)) { quads += count; }
+					}
+				}
+				if (replaced.isEmpty()) { continue; } // Wholly unmodified parts keep their actual High arrays.
+				float[] vertices = new float[quads * 32];
+				int[] colors = new int[quads * 4];
+				int src = 0, dst = 0;
+				for (GroupRun run : part.runs) {
+					List<Obj.Face> faces = groups.get(run.name);
+					int length = run.quads * 4;
+					if (faces == null) {
+						System.arraycopy(part.vertices, src * 8, vertices, dst * 8, length * 8);
+						System.arraycopy(part.colors, src, colors, dst, length);
+						dst += length;
+					} else if (replaced.remove(run.name)) {
+						// An object can resume after a different one. Emit its full replacement only on its first run.
+						dst = writeFaces(patch, faces, this.transform, vertices, colors, dst, null, null, canceled);
+					}
+					src += length;
+				}
+				changes.put(part.vertices, new Packed(vertices, colors));
+				allocated += quads;
+			}
+			CharacterModel mesh = root.mapGeometry((part, scale) -> {
+				Packed change = changes.get(part.vertices());
+				return change == null ? part : new CharacterModel.Part(change.vertices, change.colors, part.pivot(), part.hand());
+			}, true);
+			return new UltraMeshCache.Baked(mesh, allocated);
+		}
+	}
+
 	// ------------------------------------------------------------------ OBJ parsing
 
 	/** Minimal Wavefront OBJ reader: positions (with optional vertex colors), UVs, normals, groups and polygons. */
@@ -838,60 +966,97 @@ final class ModelCharacterLoader {
 		final List<float[]> uvs = new ArrayList<>();
 		final List<float[]> normals = new ArrayList<>();
 		final List<Face> faces = new ArrayList<>();
+		final List<Original> originals = new ArrayList<>(); // Filled while packing the base only, in no assumed order.
+		private int quads;
+		private static final Pattern SPACE = Pattern.compile("\\s+");
 
-		record Corner(int position, int uv, int normal) {
-		}
+		record Corner(int position, int uv, int normal) {}
 
 		record Face(String group, Corner[] corners) {
+			int quads() { return expanded(corners.length); }
 		}
 
+		private static int expanded(int corners) { return corners <= 4 ? 1 : corners - 2; }
+
 		static Obj parse(Path file) throws IOException {
+			return parse(file, null);
+		}
+
+		private static Obj parse(Path file, @Nullable BooleanSupplier canceled) throws IOException {
+			try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+				return parse(reader, file.getFileName().toString(), false, canceled);
+			}
+		}
+
+		static Obj parse(BufferedReader reader, String label, boolean sidecar, @Nullable BooleanSupplier canceled) throws IOException {
 			Obj obj = new Obj();
-			String group = "body";
+			String group = sidecar ? "" : "body";
 			int lineNumber = 0;
-			for (String raw : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+			for (String raw; (raw = reader.readLine()) != null;) {
 				lineNumber++;
-				String line = raw.strip();
-				if (line.isEmpty() || line.charAt(0) == '#') {
-					continue;
-				}
-				String[] tokens = line.split("\\s+");
+				if (canceled != null && (lineNumber & 255) == 0 && canceled.getAsBoolean()) { throw new CancellationException(); }
+				if (sidecar && raw.length() > 64 * 1024) { throw new IOException(label + ": OBJ line too long"); }
+				int comment = sidecar ? raw.indexOf('#') : -1;
+				String line = (comment < 0 ? raw : raw.substring(0, comment)).strip();
+				if (line.isEmpty() || line.charAt(0) == '#') { continue; }
+				String[] tokens = SPACE.split(line);
 				try {
 					switch (tokens[0]) {
 						case "v" -> {
-							obj.positions.add(new float[] {Float.parseFloat(tokens[1]), Float.parseFloat(tokens[2]), Float.parseFloat(tokens[3])});
-							obj.colors.add(tokens.length >= 7 ? color(tokens[4], tokens[5], tokens[6]) : 0xFFFFFFFF);
+							checkCapacity(obj.positions, sidecar);
+							obj.positions.add(new float[] {number(tokens[1], sidecar), number(tokens[2], sidecar), number(tokens[3], sidecar)});
+							obj.colors.add(tokens.length >= 7 ? color(tokens[4], tokens[5], tokens[6], sidecar) : 0xFFFFFFFF);
 						}
-						case "vt" -> obj.uvs.add(new float[] {Float.parseFloat(tokens[1]), tokens.length > 2 ? Float.parseFloat(tokens[2]) : 0});
-						case "vn" -> obj.normals.add(new float[] {Float.parseFloat(tokens[1]), Float.parseFloat(tokens[2]), Float.parseFloat(tokens[3])});
-						case "o", "g" -> group = tokens.length > 1 ? line.substring(tokens[0].length()).strip() : "body";
+						case "vt" -> {
+							checkCapacity(obj.uvs, sidecar);
+							obj.uvs.add(new float[] {number(tokens[1], sidecar), tokens.length > 2 ? number(tokens[2], sidecar) : 0});
+						}
+						case "vn" -> {
+							checkCapacity(obj.normals, sidecar);
+							obj.normals.add(new float[] {number(tokens[1], sidecar), number(tokens[2], sidecar), number(tokens[3], sidecar)});
+						}
+						case "o", "g" -> group = tokens.length > 1 ? line.substring(tokens[0].length()).strip() : (sidecar ? "" : "body");
 						case "f" -> {
-							if (tokens.length >= 4) {
-								Corner[] corners = new Corner[tokens.length - 1];
-								for (int i = 1; i < tokens.length; i++) {
-									corners[i - 1] = obj.corner(tokens[i]);
-								}
-								obj.faces.add(new Face(group, corners));
+							if (tokens.length < 4 || group.isEmpty()) {
+								if (sidecar) { throw new IllegalArgumentException("Expected a face in a named object"); }
+								continue;
 							}
+							int n = tokens.length - 1;
+							if (expanded(n) > MAX_QUADS - obj.quads) { throw new IOException(label + " exceeds " + MAX_QUADS + " quads"); }
+							obj.quads += expanded(n);
+							Corner[] corners = new Corner[n];
+							for (int i = 1; i < tokens.length; i++) { corners[i - 1] = obj.corner(tokens[i], sidecar); }
+							obj.faces.add(new Face(group, corners));
 						}
-						default -> {
-							// mtllib, usemtl, s, l and other lines aren't needed
-						}
+						default -> { /* mtllib, usemtl, s, l etc. do not create parts or bind textures. */ }
 					}
 				} catch (RuntimeException e) {
-					throw new IOException("model.obj line " + lineNumber + " couldn't be read: " + line, e);
+					throw new IOException(label + " line " + lineNumber + " couldn't be read: " + line.substring(0, Math.min(120, line.length())), e);
 				}
 			}
 			return obj;
 		}
 
-		private Corner corner(String token) {
+		private static void checkCapacity(List<?> attributes, boolean sidecar) {
+			if (sidecar && attributes.size() >= MAX_QUADS * 4) { throw new IllegalArgumentException("Too many vertex attributes"); }
+		}
+
+		private static float number(String text, boolean sidecar) {
+			float value = Float.parseFloat(text);
+			if (sidecar && !Float.isFinite(value)) { throw new IllegalArgumentException("Non-finite number"); }
+			return value;
+		}
+
+		private Corner corner(String token, boolean sidecar) {
 			String[] parts = token.split("/", -1);
 			int position = index(parts[0], this.positions.size());
-			int uv = parts.length > 1 && !parts[1].isEmpty() ? index(parts[1], this.uvs.size()) : -1;
-			int normal = parts.length > 2 && !parts[2].isEmpty() ? index(parts[2], this.normals.size()) : -1;
-			if (position < 0 || position >= this.positions.size()) {
-				throw new IllegalArgumentException("vertex " + parts[0] + " doesn't exist");
+			boolean hasUv = parts.length > 1 && !parts[1].isEmpty();
+			boolean hasNormal = parts.length > 2 && !parts[2].isEmpty();
+			int uv = hasUv ? index(parts[1], this.uvs.size()) : -1;
+			int normal = hasNormal ? index(parts[2], this.normals.size()) : -1;
+			if (position < 0 || position >= this.positions.size()
+				|| sidecar && (parts.length > 3 || hasUv && (uv < 0 || uv >= this.uvs.size()) || hasNormal && (normal < 0 || normal >= this.normals.size()))) {
+				throw new IllegalArgumentException("Invalid OBJ corner " + token);
 			}
 			return new Corner(position, uv >= 0 && uv < this.uvs.size() ? uv : -1, normal >= 0 && normal < this.normals.size() ? normal : -1);
 		}
@@ -902,10 +1067,10 @@ final class ModelCharacterLoader {
 			return i < 0 ? count + i : i - 1;
 		}
 
-		private static int color(String r, String g, String b) {
-			int red = Math.round(Math.max(0, Math.min(1, Float.parseFloat(r))) * 255);
-			int green = Math.round(Math.max(0, Math.min(1, Float.parseFloat(g))) * 255);
-			int blue = Math.round(Math.max(0, Math.min(1, Float.parseFloat(b))) * 255);
+		private static int color(String r, String g, String b, boolean sidecar) {
+			int red = Math.round(Math.max(0, Math.min(1, number(r, sidecar))) * 255);
+			int green = Math.round(Math.max(0, Math.min(1, number(g, sidecar))) * 255);
+			int blue = Math.round(Math.max(0, Math.min(1, number(b, sidecar))) * 255);
 			return 0xFF000000 | red << 16 | green << 8 | blue;
 		}
 	}

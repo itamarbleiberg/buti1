@@ -18,6 +18,7 @@ A folder with these files. The folder name is the character's name.
   Alien/texture.png      its texture (optional, otherwise the model's vertex colors are used)
   Alien/character.json   settings (optional)
   Alien/icon.png         picture for the menu (optional)
+  Alien/ultra.obj        finer versions of some model.obj parts, for Ultra only (optional)
 
 Make or download a model, then export it from Blender as Wavefront OBJ (.obj), with
 Y up, facing forward (+Z), 1 unit = 1 block. Split it into separate objects named:
@@ -65,11 +66,22 @@ More optional objects:
 Arms bend at the elbow in emotes. The arm's surface bends over a short stretch around
 the elbow, so it doesn't tear, and the forearm twists toward the wrist.
 
-In the K menu, choose Model graphics: Low draws the fewest polygons, Medium (the default)
-balances detail and speed, and High keeps the original model at close range. The setting
-applies immediately to all 3D characters, including custom ones and first-person hands.
-Faraway characters use simpler meshes. Faces, fingers, talking jaws and emotes still work
-on Low. Hands in emotes use each model's arm length to reach around its head and body.
+K menu > Model graphics: Low draws the fewest polygons; Medium (the default) balances
+speed and detail; High draws the original model up close. Ultra adds close-up detail to
+all 11 bundled characters and their first-person hands and gives selected emotes extra
+motion. Try waving or playing air guitar. Ultra costs more memory and can lower FPS.
+While nearby Ultra detail loads in the background you still see the original model.
+Faraway characters use simpler meshes. All four settings keep faces, fingers and emotes.
+
+To give a custom model an Ultra version, put an ultra.obj next to model.obj and reload.
+Export only the objects you want to replace, with their EXACT original names (such as
+head or fp_right_index), in the same rest pose, coordinates and scale. Each named object
+is a complete replacement, not an extra layer. Use indices and UVs local to that OBJ;
+unchanged objects, texture, joints, grip and animation are inherited from the base.
+Limits: 100,000 rendered polygons per OBJ, 160,000 for the combined Ultra model,
+including first-person parts; ultra.obj must be at most 48 MiB. Without a valid companion
+a custom character keeps its own model. The mod doesn't apply stock Ultra parts over
+an edited model.obj or character.json. You can give that character its own ultra.obj.
 
 character.json, for example:
 

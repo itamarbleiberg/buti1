@@ -24,7 +24,6 @@ import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.state.CameraRenderState;
 import net.minecraft.util.Mth;
-import net.minecraft.util.Util;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.PlayerModelPart;
@@ -68,10 +67,12 @@ public final class EmoteIconRenderer extends PictureInPictureRenderer<EmoteIconR
 		private final List<PlayerCharacter> library;
 		private final EntityModelSet entityModels;
 		private final ModelGraphics quality;
+		private final int ultraRevision;
 		private final ItemStack[] equipment = new ItemStack[SLOTS.length];
 		private final float height;
 
-		private Appearance(LocalPlayer player, @Nullable PlayerCharacter character, PlayerSkin skin, int layers, EntityModelSet entityModels) {
+		private Appearance(LocalPlayer player, @Nullable PlayerCharacter character, PlayerSkin skin, int layers, EntityModelSet entityModels,
+			ModelGraphics quality, int ultraRevision) {
 			this.player = player;
 			this.character = character;
 			this.skin = skin;
@@ -79,7 +80,8 @@ public final class EmoteIconRenderer extends PictureInPictureRenderer<EmoteIconR
 			this.mainArm = player.getMainArm();
 			this.library = CharacterLibrary.all();
 			this.entityModels = entityModels;
-			this.quality = CharacterSettings.get().modelGraphics();
+			this.quality = quality;
+			this.ultraRevision = ultraRevision;
 			this.height = character != null && character.model() != null ? Math.max(1.8F, character.model().height()) : 1.8F;
 			for (int i = 0; i < SLOTS.length; i++) {
 				this.equipment[i] = player.getItemBySlot(SLOTS[i]).copy();
@@ -97,13 +99,16 @@ public final class EmoteIconRenderer extends PictureInPictureRenderer<EmoteIconR
 				}
 			}
 			EntityModelSet models = client.getEntityModels();
+			ModelGraphics quality = CharacterSettings.get().modelGraphics();
+			// Frozen Ultra pictures drawn with the High fallback get one new token when the near mesh arrives.
+			int revision = quality == ModelGraphics.ULTRA && character != null && character.model() != null ? character.model().ultraRevision() : 0;
 			// The library publishes a new list/characters on reload; Minecraft replaces its baked models on resource reload.
 			if (old != null && old.player == player && old.character == character && old.library == CharacterLibrary.all() && old.entityModels == models
-				&& old.quality == CharacterSettings.get().modelGraphics() && old.skin.equals(skin) && old.layers == layers
+				&& old.quality == quality && old.ultraRevision == revision && old.skin.equals(skin) && old.layers == layers
 				&& old.mainArm == player.getMainArm() && old.sameEquipment(player)) {
 				return old;
 			}
-			return new Appearance(player, character, skin, layers, models);
+			return new Appearance(player, character, skin, layers, models, quality, revision);
 		}
 
 		/** Never catch up skipped frames. The hub remains animated on Low without a model draw at display refresh rate. */
@@ -112,6 +117,7 @@ public final class EmoteIconRenderer extends PictureInPictureRenderer<EmoteIconR
 				case LOW -> 125; // 8 samples/s
 				case MEDIUM -> 80;
 				case HIGH -> 50;
+				case ULTRA -> 25; // up to 40 samples/s
 			};
 			return elapsedMillis / step * step;
 		}
@@ -159,10 +165,10 @@ public final class EmoteIconRenderer extends PictureInPictureRenderer<EmoteIconR
 		client.gameRenderer.getLighting().setupFor(Lighting.Entry.ENTITY_IN_UI);
 		FeatureRenderDispatcher features = client.gameRenderer.getFeatureRenderDispatcher();
 		UUID id = look.player.getUUID();
-		CharacterResolver.withPreview(id, look.character, 0.0F, () -> EmotePlayer.withPreview(id, state.emote, Util.getMillis() - elapsed, () -> {
+		CharacterResolver.withPreview(id, look.character, 0.0F, () -> EmotePlayer.withPreviewSample(id, state.emote, elapsed, look.quality, () -> {
 			AvatarRenderState avatar = this.entityRenderDispatcher.getPlayerRenderer(look.player).createRenderState(look.player, 1.0F);
-			// Slice poses are paid for once. The frequently changing hub must not select a close-up mesh, even on High.
-			avatar.distanceToCameraSq = frozen ? 20.0 * 20.0 : 32.0 * 32.0;
+			// Ultra opts both portraits into its near mesh. Keep the cheaper moving hub on the other tiers.
+			avatar.distanceToCameraSq = look.quality == ModelGraphics.ULTRA ? 5.0 * 5.0 : frozen ? 20.0 * 20.0 : 32.0 * 32.0;
 			avatar.lightCoords = LightTexture.FULL_BRIGHT;
 			avatar.shadowPieces.clear();
 			avatar.outlineColor = 0;

@@ -6,7 +6,8 @@ import org.jspecify.annotations.Nullable;
 public enum ModelGraphics {
 	LOW("low"),
 	MEDIUM("medium"),
-	HIGH("high");
+	HIGH("high"),
+	ULTRA("ultra");
 
 	private final String id;
 

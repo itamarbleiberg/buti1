@@ -1,10 +1,14 @@
-# Player Characters
+# Player Characters v10.0.0
 
-**v9.0.0 · Fabric · Minecraft 1.21.11** — [Install](#install)
+**Fabric · Minecraft 1.21.11** — [Download v10.0.0 (.jar)](https://raw.githubusercontent.com/itamarbleiberg/buti1/download/player-characters-10.0.0.jar) · [Install](#install)
 
 Choose how each player looks on your screen, including yourself. Use a skin or 3D model you made, or pick from
 **11 bundled 3D characters**: Alien, Robot, Frog, Burger, Penguin, SpongeBob, Skinny Alien, 67, White Queen,
-Black Wolf and **Skibidi Toilet**, new in v9.
+Black Wolf and Skibidi Toilet.
+
+**New in v10:** Opt in with **K → Model graphics → Ultra** for authored close-up variants of all 11 characters,
+including their first-person hands, and [extra motion for seven emotes](#ultra-emote-motion).
+**Medium is still the default**; Low, Medium and High are unchanged.
 
 - Mouths open while players talk in [Simple Voice Chat](https://modrinth.com/plugin/simple-voice-chat).
 - Press **B** for the emote wheel: 32 emotes like the Default Dance, the 67, the Floss and the Griddy. You can walk,
@@ -19,6 +23,11 @@ Black Wolf and **Skibidi Toilet**, new in v9.
 
 While a player is shown as a character, you don't see their armor, but you still see their name tag and (except for
 the queen and the wolf) the item they're holding.
+
+**High (left) vs. Ultra (right), captured in Minecraft 1.21.11.** The camera matches within each pair, and the
+Ultra model is fully loaded. [Watch Robot's Wave on the same beat at both settings (animated WebP)](screenshots/v10-wave.webp).
+
+![Six in-game comparisons: Robot's visor, Black Wolf's muzzle, Skibidi Toilet's repaired hairline, Robot's first-person hand, Wave and Hype](screenshots/v10-ultra-comparison.png)
 
 | Skibidi Toilet waving with a pipe arm | Character menu (K) |
 |---|---|
@@ -78,7 +87,7 @@ These four are saying "fuck you" with their own fingers.
 
 1. Install [Fabric Loader](https://fabricmc.net/use/) 0.20.1 or newer for Minecraft 1.21.11.
 2. Remove any older `player-characters-*.jar` from `.minecraft/mods`, then put these files there:
-   - [Download `player-characters-9.0.0.jar`](https://raw.githubusercontent.com/itamarbleiberg/buti1/download/player-characters-9.0.0.jar)
+   - [Download `player-characters-10.0.0.jar`](https://raw.githubusercontent.com/itamarbleiberg/buti1/download/player-characters-10.0.0.jar)
    - [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11
    - Optional: [Simple Voice Chat](https://modrinth.com/plugin/simple-voice-chat) for Fabric 1.21.11. Talking mouths
      need Simple Voice Chat on both your client and the server.
@@ -102,7 +111,7 @@ In the character menu:
   their appearance. This changes only your view, even when you choose a character for yourself.
 - **Default** decides what everyone you haven't picked for looks like: their own skin, a random character
   (each player always gets the same one), or one specific character.
-- **Model graphics** sets the detail of 3D characters on your client. It starts at **Medium**; see the
+- **Model graphics** cycles through Low, Medium, High and Ultra. This setting only affects your view; see the
   [distance thresholds](#model-graphics).
 - **Talking mouths** does the same as the U key.
 - **Farts** and **Middle finger** turn those emotes on or off, for everyone you see.
@@ -116,25 +125,41 @@ Your choices are saved in `.minecraft/config/playercharacters.json`.
 
 ### Model graphics
 
-The farther a 3D character is from the camera, the simpler the mesh the game draws. Each row shows the mesh used
-at each distance in blocks (the upper bound is included):
+Read each row from near to far. Distances are in blocks from the camera; “through” includes the endpoint.
+Original means the model you see up close on High.
 
-| Setting | Up to 12 | Over 12 to 28 | Over 28 to 64 | Over 64 |
-|---|---|---|---|---|
-| Low | Coarse | Distant | Distant | Distant |
-| **Medium (default)** | Balanced | Coarse | Distant | Distant |
-| High | Original | Original | Balanced | Coarse |
+| Setting | Mesh by camera distance |
+|---|---|
+| Low | Coarse through 12 → Distant beyond 12 |
+| **Medium (default)** | Balanced through 12 → Coarse through 28 → Distant beyond 28 |
+| High | Original through 28 → Balanced through 64 → Coarse beyond 64 |
+| **Ultra (opt-in)** | Authored near mesh through 16 → Original through 48 → Balanced through 96 → Coarse beyond 96 |
 
-Choose Low to draw fewer polygons, or High to see the original model up close. This changes geometry, not the
-animations: jaws still open, fingers curl and tails sway. First-person hands and the character picker use the
-close-up detail for your setting. The [emote wheel](#emote-wheel) uses fixed preview distances instead.
+The first close-up on Ultra requests just that character's near mesh in the background. You see the original High
+mesh while it loads, or if no valid Ultra version is available. First-person hands and the character picker use
+the close-up mesh for your setting; the [emote wheel](#emote-wheel) uses its own preview distances.
+
+Ultra draws more polygons, uses more memory and can lower FPS. Its cache holds at most **24 ready Ultra meshes**
+and **96 MiB of newly packed vertex and color data** across them. This is not a cap on total heap use: base models,
+temporary loading data and the rest of Minecraft are outside that budget. In one test with a nearby Robot on the
+llvmpipe software renderer, writing vertices took about 1.6 ms per draw on High and 2.5 ms on ready Ultra. That
+measures the vertex writer, not a whole frame or your game's FPS.
 
 ## Emote wheel
 
-Press **B** (or hold it). The wheel shows 8 emotes at a time, on 4 pages. Each slice shows your character frozen
-in a pose. The wheel caches these portraits instead of drawing eight models every frame; changing the page, your
-appearance or the graphics setting refreshes them. Only the center animates the highlighted emote, sampling its
-pose in steps of 125 ms on Low, 80 ms on Medium and 50 ms on High. This doesn't limit game FPS.
+Press **B** (or hold it). The wheel shows 8 emotes at a time, on 4 pages. The eight slices are cached, frozen
+portraits; only the highlighted emote in the center animates. The wheel chooses model detail using a simulated
+distance rather than your camera's position:
+
+| Model graphics | Slice distance | Center distance | Time between center pose samples |
+|---|---:|---:|---:|
+| Low | 20 blocks | 32 blocks | 125 ms |
+| Medium | 20 blocks | 32 blocks | 80 ms |
+| High | 20 blocks | 32 blocks | 50 ms |
+| **Ultra only** | **5 blocks** | **5 blocks** | **25 ms** (up to 40 samples per second) |
+
+If the Ultra mesh finishes loading while the wheel is open, the slices redraw in the same frozen poses. The
+sample rate affects only the center preview, not the emote's speed or the game's FPS limit.
 
 - Point the mouse at an emote, or scroll: scrolling past the last one of a page goes to the next page. The arrow keys,
   the number keys 1 to 8 and the **<** **>** buttons work too.
@@ -160,12 +185,27 @@ pose in steps of 125 ms on Low, 80 ms on Medium and 50 ms on High. This doesn't 
 Every emote works for 3D characters, skin characters and normal skins. The wolf stands up on its back legs for
 emotes and uses its front legs as arms.
 
+### Ultra emote motion
+
+With Ultra selected, seven emotes have extra motion in the world and on the wheel. This changes the poses, not
+playback speed, duration, audio or gameplay. The other 25 emotes keep their usual motion.
+
+| Emote | What to look for on Ultra |
+|---|---|
+| Wave | The wrist trails the sweep and the outer fingers curl on the way back. |
+| Default Dance | The fists close little finger first, thumb last, on the downward slam. |
+| Hype | The chest leads each punch; the raised fist rolls as the other hand loosens. |
+| Griddy | The elbows follow the arm swing and the fingers form rings for the goggles pose. |
+| Air Guitar | The right hand picks while the left middle and ring fingers change frets. |
+| Shrug | One palm turns up before the other, then the shoulders settle into the hold. |
+| Think | The hand strokes the chin once, followed by an upward glance. |
+
 ### Elbows and fingers
 
 Emotes bend the arms at the elbows: fists pump in the Default Dance, a forearm lifts to wave, and elbows bend as
 the body goes down in push-ups. The forearm also turns, so palms face up in the 67 and the shrug.
 
-In v9, hand placement uses each model's arm length and the shape of its posed torso, head and moving jaw. A
+Hand placement uses each model's arm length and the shape of its posed torso, head and moving jaw. A
 facepalm aims for the face, not its center; the solver also checks the forearm and curled fingers to reduce
 clipping along the way. A wide character with short arms can clap toward its front corners without its palms
 meeting. The arms don't stretch to force contact, and some poses can still overlap.
@@ -276,6 +316,7 @@ A folder with a `model.obj`, like `Alien/`:
     finger).
   - `right_hand` (and `left_hand`) is something held in the hand that moves with it as a whole, like the queen's
     rifle; `glow_right_hand` glows. `fp_right_hand` is its first-person version.
+- `ultra.obj` (optional): [close-up replacements](#custom-ultra-detail) for selected objects in `model.obj`.
 - `texture.png` (optional): the texture. Without it, the model's vertex colors are used.
 - `character.json` (optional): `name`, `height` (in blocks), `size` (scale), `turn` (degrees, if the model faces
   the wrong way), `jaw_angle` (degrees; negative opens the jaw upward like a lid, as the Burger's bun does),
@@ -305,10 +346,31 @@ A folder with a `model.obj`, like `Alien/`:
   the Burger has only a head pivot, so its bun turns with the head.
 - `icon.png` (optional): picture for the menu.
 
-All 11 bundled models are generated by [`tools/CharacterModels.java`](tools/CharacterModels.java). To rebuild
-one, run `java tools/CharacterModels.java <folder> [previewFolder] [name]`. The fart sounds are synthesized by
-[`tools/make_fart_sounds.py`](tools/make_fart_sounds.py). [`tools/EmoteWheelTextures.java`](tools/EmoteWheelTextures.java)
-draws the wheel's wedges, hub and arrows; the character portraits are rendered in game.
+#### Custom Ultra detail
+
+Put a plain `ultra.obj` next to your character's `model.obj`, then click **K → Reload**. It can be sparse: export
+only the groups you want to change, but include the **whole surface** of each one. For example, `o head` replaces
+the entire `head` group; a nose on its own would replace the head, not sit on top of it.
+
+- Match each `o` or `g` name **literally**, including case and prefixes. `right_index` and `fp_right_index` are
+  separate groups. To change an existing first-person index finger, replace `fp_right_index`; omitting it keeps
+  its original mesh. If the base has no first-person finger, first person uses the ordinary finger instead.
+  Don't invent a group name: an unknown name makes the overlay invalid.
+- Export in the base model's **original rest pose, coordinates and scale**. Use indices local to `ultra.obj`
+  for vertices and for any UVs or normals you supply; faces cannot refer back to indices in `model.obj`.
+- Omitted groups keep their High geometry. The overlay inherits the base rig, pivots, grip and materials. Parts
+  use the same texture; the loader doesn't read `.mtl` files. On untextured models, replacements use their own vertex colors.
+
+**Limits:** Up to 100,000 rendered polygons per OBJ and 160,000 in the combined Ultra mesh, including first-person
+parts. Subtract the groups replaced before adding the new ones. A triangle or quad counts as one; a larger face
+with *n* corners counts as *n* − 2. `ultra.obj` is limited to 48 MiB, 64 KiB per line, and 400,000 positions,
+UVs and normals each. Bundled overlays are limited to 16 MiB compressed and 48 MiB expanded.
+
+A local `ultra.obj` takes precedence. Without one, the built-in overlay requires the original example folder and
+both `model.obj` **and** `character.json` (the rig) to match the shipped files byte for byte. An edited example
+or a custom character can supply its own matching `ultra.obj`. If it is invalid, the close-up keeps that
+character's High geometry. You don't need a generator for custom files; see [Regenerating bundled assets](#regenerating-bundled-assets)
+for the shipped variants.
 
 ### Skin characters
 
@@ -350,8 +412,8 @@ their skin on it.
   through Fabric's sound API.
 - `EmoteWheelScreen` submits eight still portraits and one animated center preview. On a cache hit,
   `EmoteIconRenderer` reuses the texture without posing or rendering the player again. Changing equipment, switching
-  emotes or reloading models can require a redraw. The slices select model detail as if seen from 20 blocks away;
-  the animated center uses 32 blocks.
+  emotes, reloading models or finishing an Ultra mesh can trigger a redraw. See [Emote wheel](#emote-wheel) for
+  each setting's preview distances and center timing.
 - `EmoteChat` recognizes deliberate emote actions in chat. `CharacterResolver` draws the sender using the viewer's
   local character choice.
 - Elbows and fingers: `EmotePose` has each elbow's bend, the forearm's twist and every finger's curl, and can work
@@ -366,7 +428,7 @@ their skin on it.
   character.json where their parts are.
 - 3D characters blink, breathe, nod while talking and bob as they walk (`CharacterPoses`). `ModelDetail` builds
   simpler meshes when a model loads. The renderer selects one by [quality and distance](#model-graphics), while
-  `EmoteClearance` fits the arms against the full-detail shape so moving the camera doesn't change their reach.
+  `EmoteClearance` fits the arms against the original model's shape so moving the camera doesn't change their reach.
 - In first person, `AvatarRendererMixin` swaps in a 3D character's own arm, `ItemInHandRendererMixin` and
   `FirstPersonHands` draw it (and raise the middle finger) in front of the camera, and `FartScreen` is a HUD layer
   with the green screen and its bubbles. `CigaretteSmoke` makes the penguin's smoke where the renderer last drew the
@@ -390,3 +452,23 @@ The jar ends up in `build/libs/`.
 and talking jaws. The checks include arm clearance, first-person hands, the graphics tiers, wheel portraits and
 upgrading a v8 characters folder. Screenshots go to `build/run/clientGameTest/screenshots/`. With Simple Voice Chat
 in the test game, the suite also plays voice audio and checks that mouths react.
+
+### Regenerating bundled assets
+
+To rebuild **only the Ultra detail** for a bundled character, run the [offline Ultra generator](tools/UltraCharacterModels.java)
+from the repository root with JDK 22 or newer. Its syntax is `java -Xmx1g tools/UltraCharacterModels.java --ultra [exact example folder]`.
+Use the case-sensitive folder name from `src/main/resources/assets/playercharacters/examples/`, not the display
+name (`Blue` is **67**). For example, to regenerate just Skibidi Toilet:
+
+```sh
+java -Xmx1g tools/UltraCharacterModels.java --ultra "Skibidi Toilet"
+```
+
+That command writes only `src/main/resources/assets/playercharacters/ultra/Skibidi Toilet/detail.obj.gz`.
+Omit the folder argument to regenerate all 11 Ultra variants. Neither form overwrites the base `model.obj`,
+`character.json` or `icon.png`, or touches your installed characters.
+
+The separate [base model generator](tools/CharacterModels.java) writes the original models, rigs and icons:
+`java tools/CharacterModels.java <outputFolder> [previewFolder] [name]`. The fart sounds are synthesized by
+[`tools/make_fart_sounds.py`](tools/make_fart_sounds.py). [`tools/EmoteWheelTextures.java`](tools/EmoteWheelTextures.java)
+draws the wheel's wedges, hub and arrows; the character portraits are rendered in game.
