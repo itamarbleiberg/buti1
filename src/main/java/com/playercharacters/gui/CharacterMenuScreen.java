@@ -4,6 +4,8 @@ import com.playercharacters.CharacterResolver;
 import com.playercharacters.character.CharacterLibrary;
 import com.playercharacters.character.PlayerCharacter;
 import com.playercharacters.config.CharacterSettings;
+import com.playercharacters.config.ModelGraphics;
+import com.playercharacters.emote.EmoteMusic;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -42,7 +44,7 @@ public final class CharacterMenuScreen extends Screen {
 	private static final Component YOU = Component.translatable("playercharacters.menu.you").withStyle(ChatFormatting.GRAY);
 	private static final boolean VOICE_CHAT_INSTALLED = FabricLoader.getInstance().isModLoaded("voicechat");
 	private static final int HEADER_HEIGHT = 44;
-	private static final int FOOTER_HEIGHT = 72;
+	private static final int FOOTER_HEIGHT = 124;
 	private static final int ROW_HEIGHT = 24;
 	private static final int FACE_SIZE = 16;
 	private static final int CHOICE_BUTTON_WIDTH = 130;
@@ -97,19 +99,53 @@ public final class CharacterMenuScreen extends Screen {
 			.create(0, 0, 140, 20, Component.translatable("playercharacters.menu.talking_mouths"),
 				(button, value) -> this.settings.setTalkingMouths(value)));
 
-		LinearLayout buttonRow = footer.addChild(LinearLayout.horizontal().spacing(8));
+		LinearLayout emoteRow = footer.addChild(LinearLayout.horizontal().spacing(8));
+		emoteRow.addChild(CycleButton.onOffBuilder(this.settings.fartDetection())
+			.withTooltip(value -> Tooltip.create(Component.translatable("playercharacters.menu.farts.tooltip")))
+			.create(0, 0, 100, 20, Component.translatable("playercharacters.menu.farts"),
+				(button, value) -> this.settings.setFartDetection(value)));
+		emoteRow.addChild(CycleButton.onOffBuilder(this.settings.middleFinger())
+			.withTooltip(value -> Tooltip.create(Component.translatable("playercharacters.menu.middle_finger.tooltip")))
+			.create(0, 0, 134, 20, Component.translatable("playercharacters.menu.middle_finger"),
+				(button, value) -> this.settings.setMiddleFinger(value)));
+		emoteRow.addChild(CycleButton.onOffBuilder(this.settings.emoteMusic())
+			.withTooltip(value -> Tooltip.create(Component.translatable("playercharacters.menu.emote_music.tooltip")))
+			.create(0, 0, 124, 20, Component.translatable("playercharacters.menu.emote_music"),
+				(button, value) -> this.settings.setEmoteMusic(value)));
+
+		LinearLayout shareRow = footer.addChild(LinearLayout.horizontal().spacing(8));
+		shareRow.addChild(CycleButton.onOffBuilder(this.settings.shareEmotes())
+			.withTooltip(value -> Tooltip.create(Component.translatable("playercharacters.menu.share_emotes.tooltip")))
+			.create(0, 0, 148, 20, Component.translatable("playercharacters.menu.share_emotes"),
+				(button, value) -> this.settings.setShareEmotes(value)));
+		shareRow.addChild(CycleButton.builder((ModelGraphics value) -> Component.translatable("playercharacters.graphics." + value.id()),
+				this.settings.modelGraphics())
+			.withValues(ModelGraphics.values())
+			.withTooltip(value -> Tooltip.create(Component.translatable("playercharacters.menu.model_graphics.tooltip")))
+			.create(0, 0, 148, 20, Component.translatable("playercharacters.menu.model_graphics"),
+				(button, value) -> this.settings.setModelGraphics(value)));
+
+		LinearLayout buttonRow = footer.addChild(LinearLayout.horizontal().spacing(6));
 		buttonRow.addChild(Button.builder(Component.translatable("playercharacters.menu.open_folder"),
 				button -> Util.getPlatform().openPath(CharacterLibrary.folder()))
-			.width(120)
+			.width(112)
 			.tooltip(Tooltip.create(Component.translatable("playercharacters.menu.open_folder.tooltip")))
+			.build());
+		buttonRow.addChild(Button.builder(Component.translatable("playercharacters.menu.music_folder"), button -> {
+				EmoteMusic.setUp();
+				Util.getPlatform().openPath(EmoteMusic.folder());
+			})
+			.width(90)
+			.tooltip(Tooltip.create(Component.translatable("playercharacters.menu.music_folder.tooltip")))
 			.build());
 		buttonRow.addChild(Button.builder(Component.translatable("playercharacters.menu.reload"), button -> {
 				CharacterLibrary.reload();
+				EmoteMusic.rescan();
 				this.rebuildWidgets();
 			})
-			.width(100)
+			.width(70)
 			.build());
-		buttonRow.addChild(Button.builder(CommonComponents.GUI_DONE, button -> this.onClose()).width(80).build());
+		buttonRow.addChild(Button.builder(CommonComponents.GUI_DONE, button -> this.onClose()).width(70).build());
 
 		layout.visitWidgets(this::addRenderableWidget);
 		this.repositionElements();

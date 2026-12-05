@@ -20,7 +20,7 @@ public final class CharacterResolver {
 	private CharacterResolver() {
 	}
 
-	/** The character this player currently appears as, or null for their own skin. */
+	/** The character shown by the preview or the locally saved choice, or null for the player's own skin. */
 	public static @Nullable PlayerCharacter characterFor(UUID player) {
 		Preview active = preview;
 		if (active != null && active.player.equals(player)) {
@@ -52,6 +52,12 @@ public final class CharacterResolver {
 			? active.mouthOpen
 			: CharacterSettings.get().talkingMouths() && TalkTracker.isMouthOpen(player);
 		return character.skin(mouthOpen);
+	}
+
+	/** Whether a GUI is extracting this player's render state rather than the world renderer. */
+	public static boolean isPreview(UUID player) {
+		Preview active = preview;
+		return active != null && active.player.equals(player);
 	}
 
 	/** The jaw opening to show for this player in the picker preview, or null when no preview is being drawn for them. */
