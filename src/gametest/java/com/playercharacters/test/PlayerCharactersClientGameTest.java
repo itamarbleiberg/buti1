@@ -1,13 +1,17 @@
 package com.playercharacters.test;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.mojang.authlib.GameProfile;
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.vertex.PoseStack;
 import com.playercharacters.CharacterResolver;
 import com.playercharacters.character.CharacterLibrary;
 import com.playercharacters.character.CharacterModel;
 import com.playercharacters.character.PlayerCharacter;
 import com.playercharacters.config.CharacterSettings;
 import com.playercharacters.config.Choice;
+import com.playercharacters.config.ModelGraphics;
 import com.playercharacters.effects.CharacterParticles;
 import com.playercharacters.effects.CigaretteSmoke;
 import com.playercharacters.emote.Emote;
@@ -17,7 +21,6 @@ import com.playercharacters.emote.EmotePose;
 import com.playercharacters.emote.Emotes;
 import com.playercharacters.gui.EmoteIconRenderer;
 import com.playercharacters.gui.EmoteWheelScreen;
-import com.playercharacters.share.CharacterSharing;
 import com.playercharacters.effects.FartEffects;
 import com.playercharacters.effects.FartScreen;
 import com.playercharacters.effects.MiddleFingerEmote;
@@ -31,8 +34,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -40,6 +45,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
@@ -51,11 +57,16 @@ import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.player.RemotePlayer;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.network.chat.ChatType;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.player.PlayerSkin;
 import net.minecraft.world.item.ItemStack;
@@ -64,20 +75,22 @@ import net.minecraft.world.phys.Vec3;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * Starts the real game, makes a world, and checks the mod end to end: the ten 3D example characters and a skin
+ * Starts the real game, makes a world, and checks the mod end to end: the eleven 3D example characters and a skin
  * character on another player (armor hidden, held item and name tag kept), talking jaws and mouths (through Simple
  * Voice Chat when it is installed), farts and the middle finger, emotes (also while walking), the emote wheel and its
- * pictures, sharing characters through chat, your own emote music, the four-legged wolf and the queen's rifle, the
- * key binds and the menus. Screenshots end up in run/screenshots.
+ * pictures, local character choices, your own emote music, the four-legged wolf and the queen's rifle, graphics tiers,
+ * the key binds and the menus. Screenshots end up in the game directory's screenshots folder.
  * <p>
- * Optional system properties: {@code playercharacters.test.v2jar} to {@code playercharacters.test.v6jar}, older jars
+ * Optional system properties: {@code playercharacters.test.v2jar} to {@code playercharacters.test.v8jar}, older jars
  * of the mod, to check that characters folders made by them are brought up to date.
  */
 @SuppressWarnings("UnstableApiUsage")
 public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 	private static final UUID FRIEND = UUID.fromString("5f1a6c3e-1111-4222-8333-00000000f00d");
 	private static final List<String> MODELS = List.of("Alien", "Robot", "Frog", "Burger", "Penguin", "SpongeBob", "Skinny Alien", "Blue", "White Queen",
-		"Black Wolf");
+		"Black Wolf", "Skibidi Toilet");
+	private static final List<String> MODEL_FILES = List.of("model.obj", "character.json", "icon.png");
+	private static final String V8_MARKER = "Alien\nRobot 3D\nFrog 3D\nBurger\nPenguin\nSpongeBob\nSkinny Alien\nBlue\nWhite Queen\nBlack Wolf\n";
 
 	@Override
 	public void runTest(ClientGameTestContext context) {
@@ -128,6 +141,10 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 		String v7jar = System.getProperty("playercharacters.test.v7jar");
 		if (v7jar != null) {
 			checkUpgradeFromOlder(context, Path.of(v7jar), 7);
+		}
+		String v8jar = System.getProperty("playercharacters.test.v8jar");
+		if (v8jar != null) {
+			checkUpgradeFromOlder(context, Path.of(v8jar), 8);
 		}
 		addSkinCharacter(context);
 
@@ -250,7 +267,7 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 				client.player.setXRot(12.0F);
 			});
 			shot = 30;
-			for (String id : List.of("Burger", "Robot", "Frog", "Alien", "Penguin", "SpongeBob", "Skinny Alien", "Blue", "White Queen", "Black Wolf", "Tester")) {
+			for (String id : List.of("Burger", "Robot", "Frog", "Alien", "Penguin", "SpongeBob", "Skinny Alien", "Blue", "White Queen", "Black Wolf", "Skibidi Toilet", "Tester")) {
 				setChoice(context, Choice.character(id));
 				context.runOnClient(client -> FartEffects.start(FRIEND));
 				context.waitTicks(7);
@@ -263,7 +280,7 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 			// The middle finger, at us: the arm goes up, the held sword goes away, and the face gets angry.
 			context.runOnClient(client -> turnFriend(client, 0.0F));
 			shot = 40;
-			for (String id : List.of("Burger", "Robot", "Frog", "Alien", "Penguin", "SpongeBob", "Skinny Alien", "Blue", "White Queen", "Black Wolf", "Tester")) {
+			for (String id : List.of("Burger", "Robot", "Frog", "Alien", "Penguin", "SpongeBob", "Skinny Alien", "Blue", "White Queen", "Black Wolf", "Skibidi Toilet", "Tester")) {
 				setChoice(context, Choice.character(id));
 				context.runOnClient(client -> MiddleFingerEmote.start(FRIEND));
 				context.waitTicks(8);
@@ -301,7 +318,7 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 			String[][] emoteShots = {{"Alien", "default_dance", "31", "35", "52"}, {"Blue", "six_seven"}, {"SpongeBob", "floss"}, {"Robot", "robot"}, {"Penguin", "dab"},
 				{"Frog", "griddy", "40", "35"}, {"Burger", "jumping_jacks"}, {"Skinny Alien", "zombie"}, {"Tester", "wave"}, {"Alien", "push_ups"},
 				{"SpongeBob", "sit"}, {"Blue", "heart"}, {"Tester", "air_guitar"}, {"Robot", "spin"}, {"Black Wolf", "floss"}, {"White Queen", "hype"},
-				{"Black Wolf", "sit"}};
+				{"Black Wolf", "sit"}, {"Skibidi Toilet", "robot"}};
 			for (String[] emoteShot : emoteShots) {
 				setChoice(context, Choice.character(emoteShot[0]));
 				Emote emote = Emotes.byId(emoteShot[1]);
@@ -343,7 +360,6 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 			context.waitTicks(55);
 			checkWalkingEmotes(context);
 			checkFourLegsAndRifle(context, world);
-			checkSharing(context);
 			checkOwnMusic(context);
 			context.runOnClient(client -> client.player.setXRot(0.0F));
 			context.runOnClient(client -> {
@@ -387,10 +403,12 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 			context.waitForScreen(CharacterMenuScreen.class);
 			UUID self = context.computeOnClient(client -> client.player.getUUID());
 			check(context.computeOnClient(client -> CharacterSettings.get().choiceFor(self)).equals(Choice.character("Burger")), "picker saved Burger for us");
+			context.runOnClient(PlayerCharactersClientGameTest::checkLocalSelections);
 			context.clickScreenButton("playercharacters.menu.reload");
 			context.waitTicks(2);
-			check(context.computeOnClient(client -> CharacterLibrary.all().size()) == 11, "reload keeps all eleven characters");
+			check(CharacterLibrary.all().size() == MODELS.size() + 1 && CharacterLibrary.problems().isEmpty(), "menu reload keeps all twelve characters without problems");
 			context.takeScreenshot("52-menu-after-choosing");
+			checkGraphicsMenu(context);
 			context.setScreen(() -> null);
 
 			// Ourselves in third person. The friend would block the camera, so remove them first.
@@ -466,24 +484,17 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 				client.gui.getChat().clearMessages(false); // the chat typed above would cover the arm in the pictures
 			});
 			shot = 60;
-			for (String id : List.of("Alien", "Blue", "Penguin", "White Queen", "Black Wolf", "Tester")) {
+			for (String id : List.of("Alien", "Blue", "Penguin", "White Queen", "Black Wolf", "Skibidi Toilet", "Tester")) {
 				context.runOnClient(client -> CharacterSettings.get().setChoice(self, client.getUser().getName(), Choice.character(id)));
-				context.waitTicks(3);
-				int arms = context.computeOnClient(client -> FirstPersonHands.armsDrawn());
-				context.waitTicks(3);
-				boolean model = !id.equals("Tester");
-				check((context.computeOnClient(client -> FirstPersonHands.armsDrawn()) > arms) == model,
-					model ? "in first person, " + id + "'s own arm is drawn" : "in first person, a skin character keeps Minecraft's arm");
-				if (model) {
-					int detailed = CharacterLibrary.get(id).model().extras().firstPerson().rightArm().vertexCount();
-					check(context.computeOnClient(client -> FirstPersonHands.lastArmVertices()) == detailed, "in first person, " + id + "'s arm is the detailed one");
-					float relaxed = context.computeOnClient(client -> FirstPersonHands.lastHandPose().curl[2]);
-					context.runOnClient(client -> client.player.swing(InteractionHand.MAIN_HAND));
-					context.waitTicks(2);
-					float punching = context.computeOnClient(client -> FirstPersonHands.lastHandPose().curl[2]);
-					check(relaxed > 0.0F && relaxed < 0.4F && punching > 0.8F, "in first person, " + id + "'s hand is relaxed (" + relaxed + ") and punches with a fist ("
-						+ punching + ")");
+				if (id.equals("Tester")) {
+					int arms = context.computeOnClient(client -> FirstPersonHands.armsDrawn());
 					context.waitTicks(6);
+					check(context.computeOnClient(client -> FirstPersonHands.armsDrawn()) == arms, "in first person, a skin character keeps Minecraft's arm");
+				} else {
+					checkFirstPersonTiers(context, id);
+					int sampled = context.computeOnClient(client -> checkPunch(client.player, id));
+					// Let the real swing finish and a normal game frame replace our isolated test submissions before the screenshot.
+					context.waitFor(client -> !client.player.swinging && FirstPersonHands.armsDrawn() > sampled && FirstPersonHands.lastHandPose().curl[2] < 0.4F, 40);
 				}
 				context.takeScreenshot(String.format("%02d-first-person-%s-arm", shot++, id.toLowerCase().replace(' ', '-')));
 				int fingers = context.computeOnClient(client -> FirstPersonHands.fingersDrawn());
@@ -504,23 +515,29 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 
 			// The emote wheel (B): scroll to the next emote and click it. In first person, the camera turns to watch it.
 			context.runOnClient(client -> CharacterSettings.get().setChoice(self, client.getUser().getName(), Choice.character("Blue")));
+			int cold = context.computeOnClient(client -> EmoteIconRenderer.drawnCount());
 			context.getInput().pressKey(InputConstants.KEY_B);
 			context.waitForScreen(EmoteWheelScreen.class);
 			double[] middle = context.computeOnClient(client -> new double[] {client.getWindow().getScreenWidth() / 2.0, client.getWindow().getScreenHeight() / 2.0});
 			context.getInput().setCursorPos(middle[0], middle[1]);
 			context.waitTicks(20);
+			context.getInput().pressKey(InputConstants.KEY_3);
+			check(context.computeOnClient(client -> ((EmoteWheelScreen) client.screen).selected()) == Emotes.all().get(2)
+				&& context.computeOnClient(client -> EmotePlayer.playing(self)) == null, "number key 3 highlights slot 3 without playing it");
+			context.getInput().pressKey(InputConstants.KEY_1);
 			context.takeScreenshot("80-emote-wheel");
 			int iconsDrawn = context.computeOnClient(client -> EmoteIconRenderer.drawnCount());
-			check(context.computeOnClient(client -> ((EmoteWheelScreen) client.screen).iconsShown()) == 8 && iconsDrawn >= 8,
-				"the wheel shows your character doing each of the 8 emotes (" + iconsDrawn + " pictures drawn)");
+			check(context.computeOnClient(client -> ((EmoteWheelScreen) client.screen).iconsShown()) == 8 && iconsDrawn - cold >= 8,
+				"the wheel submits all 8 slices (" + (iconsDrawn - cold) + " new frozen draws since opening)");
 			context.waitTicks(10);
-			check(context.computeOnClient(client -> EmoteIconRenderer.drawnCount()) == iconsDrawn, "the wheel's pictures are drawn once, not every frame");
+			checkWarmSlices(context, iconsDrawn, "the wheel's pictures are drawn once, not every frame");
 			Emote firstChoice = context.computeOnClient(client -> ((EmoteWheelScreen) client.screen).selected());
 			context.getInput().scroll(-1);
 			context.waitTicks(10);
 			Emote chosen = context.computeOnClient(client -> ((EmoteWheelScreen) client.screen).selected());
-			check(chosen != firstChoice && Emotes.all().indexOf(chosen) == Emotes.all().indexOf(firstChoice) + 1,
+			check(firstChoice == Emotes.all().getFirst() && chosen != firstChoice && Emotes.all().indexOf(chosen) == Emotes.all().indexOf(firstChoice) + 1,
 				"scrolling chose the next emote: " + chosen.id());
+			checkWarmSlices(context, iconsDrawn, "changing the highlighted emote reuses all eight warm slices");
 			context.takeScreenshot("81-emote-wheel-scrolled");
 			for (int i = 0; i < 9; i++) {
 				context.getInput().scroll(-1); // past the end of the page
@@ -529,6 +546,11 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 			check(context.computeOnClient(client -> Emotes.all().indexOf(((EmoteWheelScreen) client.screen).selected())) == Emotes.all().indexOf(chosen) + 9,
 				"scrolling on goes to the next page");
 			context.takeScreenshot("82-emote-wheel-page-2");
+			int pageTwo = context.computeOnClient(client -> EmoteIconRenderer.drawnCount());
+			check(pageTwo == iconsDrawn + 8 && context.computeOnClient(client -> ((EmoteWheelScreen) client.screen).iconsShown()) == 8,
+				"page two draws exactly eight new frozen slices");
+			context.waitTicks(10);
+			checkWarmSlices(context, pageTwo, "page two also reuses its eight warm slices");
 			for (int i = 0; i < 9; i++) {
 				context.getInput().scroll(1);
 			}
@@ -561,8 +583,20 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 				context.waitForScreen(EmoteWheelScreen.class);
 				context.waitTicks(15);
 				context.takeScreenshot("85-emote-wheel-" + id.toLowerCase().replace(' ', '-'));
-				context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+				if (id.equals("Black Wolf")) {
+					int slot = context.computeOnClient(client -> Emotes.all().indexOf(((EmoteWheelScreen) client.screen).selected()));
+					context.getInput().pressKey(InputConstants.KEY_RIGHT);
+					check(context.computeOnClient(client -> Emotes.all().indexOf(((EmoteWheelScreen) client.screen).selected())) == slot + 8,
+						"right arrow keeps the selected slot on the next wheel page");
+					context.getInput().pressKey(InputConstants.KEY_LEFT);
+					check(context.computeOnClient(client -> Emotes.all().indexOf(((EmoteWheelScreen) client.screen).selected())) == slot,
+						"left arrow restores the original wheel selection");
+					context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_RIGHT);
+				} else {
+					context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+				}
 				context.waitFor(client -> client.screen == null, 40);
+				check(context.computeOnClient(client -> EmotePlayer.playing(self)) == null, "closing the " + id + " wheel cancels without playing");
 			}
 			// Typing "/me does the Robot" goes through the server and comes back as an emote message.
 			context.runOnClient(client -> client.player.connection.sendCommand("me does the Robot"));
@@ -573,10 +607,12 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 			context.runOnClient(client -> client.options.setCameraType(CameraType.FIRST_PERSON));
 			context.runOnClient(client -> CharacterSettings.get().setChoice(self, client.getUser().getName(), Choice.character("Tester")));
 
-			Path config = FabricLoader.getInstance().getConfigDir().resolve("playercharacters.json");
-			String saved = readString(config);
-			check(saved.contains("\"character:Tester\"") && saved.contains(FRIEND.toString()) && saved.contains("\"fartDetection\": true")
-				&& saved.contains("\"middleFinger\": true"),
+			String saved = readString(settingsFile());
+			JsonObject json = JsonParser.parseString(saved).getAsJsonObject(), players = json.getAsJsonObject("players");
+			check(players.getAsJsonObject(self.toString()).get("character").getAsString().equals("character:Tester")
+				&& players.getAsJsonObject(FRIEND.toString()).get("character").getAsString().equals("character:Alien")
+				&& json.get("fartDetection").getAsBoolean() && json.get("middleFinger").getAsBoolean()
+				&& json.get("modelGraphics").getAsString().equals("medium") && !json.has("othersPicks"),
 				"choices saved to playercharacters.json:\n" + saved);
 		}
 	}
@@ -672,9 +708,11 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 	 * the frame rate.
 	 */
 	private static void benchmark(ClientGameTestContext context) {
-		try (TestSingleplayerContext world = context.worldBuilder().create()) {
+		try (TestSingleplayerContext world = context.worldBuilder().setUseConsistentSettings(true).create()) {
 			world.getServer().runCommand("time set noon");
 			world.getServer().runCommand("weather clear");
+			world.getServer().runCommand("execute positioned 0.5 0 0.5 positioned over motion_blocking run tp @a ~ ~ ~ 0 0");
+			context.waitTicks(30);
 			world.getClientWorld().waitForChunksRender();
 			context.runOnClient(client -> {
 				client.options.fov().set(70);
@@ -691,22 +729,45 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 				}
 			});
 			context.waitTicks(10);
-			List<String> ids = new ArrayList<>(List.of("own skin", "Alien", "Penguin", "White Queen", "Black Wolf"));
-			for (int round = 0; round < 2; round++) { // the first round warms up the Java compiler
-				for (String id : ids) {
-					setChoice(context, id.equals("own skin") ? Choice.OWN_SKIN : Choice.character(id));
-					context.waitTicks(30);
-					long nanos = context.computeOnClient(client -> CharacterModelRenderer.emitNanos());
-					long vertices = context.computeOnClient(client -> CharacterModelRenderer.emittedVertices());
-					long frames = context.computeOnClient(client -> CharacterModelRenderer.submitCount());
-					context.waitTicks(100);
-					long dn = context.computeOnClient(client -> CharacterModelRenderer.emitNanos()) - nanos;
-					long dv = context.computeOnClient(client -> CharacterModelRenderer.emittedVertices()) - vertices;
-					long df = Math.max(1, context.computeOnClient(client -> CharacterModelRenderer.submitCount()) - frames);
-					int fps = context.computeOnClient(Minecraft::getFps);
-					if (round == 1) {
-						System.out.printf(Locale.ROOT, "[playercharacters-test] BENCH %-12s %7d corners/frame  %6.3f ms/frame writing them  %4d fps (%d frames)%n", id,
-							dv / df, dn / 1.0e6 / df, fps, df);
+			// One counter at the end of the world pass, independent of model submissions. Never count screenshots in a sample.
+			long[] worldFrames = {0};
+			context.runOnClient(client -> {
+				net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderEvents.END_MAIN.register(render -> worldFrames[0]++);
+				System.out.printf(Locale.ROOT, "BENCH_ENV renderer=%s framebuffer=%dx%d observer=%s friend=%s cameraDistance=%.3f fov=%d limit=%d vsync=%s%n",
+					com.mojang.blaze3d.systems.RenderSystem.getDevice().getImplementationInformation(), client.getWindow().getWidth(), client.getWindow().getHeight(),
+					client.player.position(), client.level.getPlayerByUUID(FRIEND).position(), client.gameRenderer.getMainCamera().position().distanceTo(client.level.getPlayerByUUID(FRIEND).position()),
+					client.options.fov().get(), client.options.framerateLimit().get(), client.options.enableVsync().get());
+			});
+			java.util.function.Supplier<long[]> counters = () -> context.computeOnClient(client -> new long[] {
+				System.nanoTime(), worldFrames[0], CharacterModelRenderer.submitCount(), CharacterModelRenderer.emittedVertices(), CharacterModelRenderer.emitNanos()});
+			List<String> ids = Arrays.stream(System.getenv().getOrDefault("PC_CHARS", "Black Wolf,Burger,Skibidi Toilet,Alien,Robot,Frog,Penguin,SpongeBob,Skinny Alien,Blue,White Queen,own skin").split(",")).map(String::strip).toList();
+			List<String> qualities = List.of("high", "low", "medium");
+			int ticks = Integer.parseInt(System.getenv().getOrDefault("PC_BENCH_TICKS", "50"));
+			for (String id : ids) {
+				boolean skin = id.equals("own skin");
+				setChoice(context, skin ? Choice.OWN_SKIN : Choice.character(id));
+				String resolved = context.computeOnClient(client -> {
+					PlayerCharacter drawn = friendRenderState(client).playercharacters$character();
+					return drawn == null ? "own skin" : drawn.id();
+				});
+				check(resolved.equals(id), "benchmark friend resolves to " + id);
+				List<String> tiers = skin ? List.of(qualities.getFirst()) : qualities;
+				// Warm every mesh, then measure forward and reverse. Configuration writes happen outside the timed window.
+				for (int round = 0; round <= 2; round++) {
+					for (String quality : round == 2 ? tiers.reversed() : tiers) {
+						context.runOnClient(client -> CharacterSettings.get().setModelGraphics(com.playercharacters.config.ModelGraphics.decode(quality)));
+						context.waitTicks(round == 0 ? 24 : 8);
+						if (round == 0) continue;
+						long[] a = counters.get();
+						context.waitTicks(ticks);
+						long[] b = counters.get();
+						long ns = b[0] - a[0], frames = b[1] - a[1], submits = b[2] - a[2], vertices = b[3] - a[3], writeNs = b[4] - a[4];
+						System.out.printf(Locale.ROOT, "BENCH_ROW char=%s tier=%s repeat=%d ns=%d frames=%d submits=%d vertices=%d writeNs=%d fps=%.2f cornersPerSubmit=%.1f writeMsPerSubmit=%.4f%n",
+							id, skin ? "control" : quality, round, ns, frames, submits, vertices, writeNs, frames * 1e9 / ns,
+							submits == 0 ? 0 : (double) vertices / submits, submits == 0 ? 0 : writeNs / 1e6 / submits);
+						if (ns <= 0 || frames < 2 || (skin ? submits != 0 || vertices != 0 || writeNs != 0 : submits != frames || vertices <= 0 || writeNs <= 0)) {
+							throw new AssertionError("Invalid benchmark sample: " + id + "/" + quality + " (see BENCH_ROW)");
+						}
 					}
 				}
 			}
@@ -889,39 +950,6 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 		context.waitTicks(2);
 	}
 
-	/** Players who have the mod tell each other in chat what they picked, and see each other as that. */
-	private static void checkSharing(ClientGameTestContext context) {
-		setChoice(context, Choice.character("Robot")); // what we picked for the friend ourselves
-		check(CharacterSharing.announcement("Black Wolf").equals("is playing as Black Wolf") && CharacterSharing.announcement(null).equals("is using their own skin"),
-			"the announcements read like normal chat");
-		String[] seen = context.computeOnClient(client -> {
-			String[] out = new String[5];
-			CharacterSharing.onChat(FRIEND, "Friend", "is playing as Black Wolf", null);
-			out[0] = idOf(CharacterResolver.characterFor(FRIEND));
-			boolean hidden = !CharacterSharing.allowChat(FRIEND, "[Player Characters] Friend is playing as White Queen");
-			out[1] = (hidden ? "hidden " : "shown ") + idOf(CharacterResolver.characterFor(FRIEND));
-			CharacterSettings.get().setOthersPicks(false);
-			out[2] = idOf(CharacterResolver.characterFor(FRIEND));
-			CharacterSettings.get().setOthersPicks(true);
-			CharacterSharing.onChat(FRIEND, "Friend", "is using their own skin", null);
-			out[3] = idOf(CharacterResolver.characterFor(FRIEND));
-			CharacterSharing.onChat(FRIEND, "Friend", "is playing as Black Wolf", null);
-			out[4] = String.valueOf(CharacterSharing.allowChat(FRIEND, "just chatting"));
-			return out;
-		});
-		check(seen[0].equals("Black Wolf"), "\"* Friend is playing as Black Wolf\" shows them as the wolf, got " + seen[0]);
-		check(seen[1].equals("hidden White Queen"), "whispers between players with the mod are hidden and understood, got " + seen[1]);
-		check(seen[2].equals("Robot"), "with \"Their own picks\" off, our own pick for them shows again, got " + seen[2]);
-		check(seen[3].equals("own skin") && seen[4].equals("true"), "\"is using their own skin\" shows their skin, got " + seen[3]);
-		context.takeScreenshot("94-friend-shared-black-wolf");
-		context.runOnClient(client -> CharacterSharing.clear());
-		context.waitTicks(3);
-	}
-
-	private static String idOf(PlayerCharacter character) {
-		return character == null ? "own skin" : character.id();
-	}
-
 	/** An .ogg file named after an emote in the music folder plays instead of the note block tune. */
 	private static void checkOwnMusic(ClientGameTestContext context) {
 		Path folder = context.computeOnClient(client -> com.playercharacters.emote.EmoteMusic.folder());
@@ -968,11 +996,11 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 			.getModel();
 	}
 
-	/** The examples: ten 3D characters, put in the characters folder by the mod. */
+	/** The examples: eleven 3D characters installed into the clean game directory. */
 	private static void checkExamples(ClientGameTestContext context) {
 		List<String> ids = context.computeOnClient(client -> CharacterLibrary.all().stream().map(PlayerCharacter::id).toList());
 		// Sorted by name: Blue is called "67" now.
-		check(ids.equals(List.of("Blue", "Alien", "Black Wolf", "Burger", "Frog", "Penguin", "Robot", "Skinny Alien", "SpongeBob", "White Queen")),
+		check(ids.equals(List.of("Blue", "Alien", "Black Wolf", "Burger", "Frog", "Penguin", "Robot", "Skibidi Toilet", "Skinny Alien", "SpongeBob", "White Queen")),
 			"example characters loaded, got " + ids);
 		check(CharacterLibrary.get("Blue").displayName().equals("67"), "Blue is called 67, got " + CharacterLibrary.get("Blue").displayName());
 		check(CharacterLibrary.get("Blue").model().jawOpenRadians() < 0.0F, "the top of the 7 lifts up when 67 talks");
@@ -993,18 +1021,23 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 				case "Skinny Alien", "Blue", "Black Wolf", "White Queen" -> 5;
 				default -> 4;
 			};
-			check(right != null && left != null && left.fingers().size() == expected
-				&& right.fingers().size() == (id.equals("White Queen") ? 0 : expected)
-				&& right.elbow().distance(right.shoulder()) > 0.1F && left.fingers().stream().allMatch(finger -> finger.firstPerson() != null),
-				id + " has elbows and " + expected + " fingers on each hand that curl, also in first person");
+			int rightCount = id.equals("White Queen") ? 0 : expected; // her closed grip is part of the right arm mesh
+			check(right != null && left != null && left.fingers().size() == expected && right.fingers().size() == rightCount
+				&& right.elbow().distance(right.shoulder()) > 0.1F && List.of(left, right).stream().flatMap(rig -> rig.fingers().stream())
+					.allMatch(finger -> finger.firstPerson() != null && finger.firstPerson().vertexCount() > 0),
+				id + " has elbows and articulated first-person fingers (left " + expected + ", right " + rightCount + ")");
 			check(!extras.blinkParts().isEmpty() && extras.bounce() > 0.0F, id + " blinks " + extras.blinkParts().keySet() + " and bobs as it walks");
 			check(extras.firstPerson().rightArm() != null && extras.firstPerson().rightArm().vertexCount() >= character.model().part(CharacterModel.Bone.RIGHT_ARM)
 				.vertexCount(), id + " has a detailed arm for first person (" + extras.firstPerson().rightArm().vertexCount() / 4 + " polygons)");
-			int full = character.model().quadCount();
-			int near = character.model().forDistance(15.0 * 15.0).quadCount();
-			int far = character.model().forDistance(40.0 * 40.0).quadCount();
-			// The wolf's surfaces are already about as coarse as the near copy's cubes, so that copy removes less from it.
-			check(near < full * 0.85 && far < near * 0.8 && far > 300, id + " has simpler copies for far away: " + full + ", " + near + ", " + far + " polygons");
+			checkDetailTiers(id, character.model());
+		}
+		CharacterModel toilet = CharacterLibrary.get("Skibidi Toilet").model();
+		for (var bone : List.of(CharacterModel.Bone.RIGHT_ARM, CharacterModel.Bone.LEFT_ARM)) {
+			var rig = toilet.extras().rig(bone);
+			var fp = bone == CharacterModel.Bone.RIGHT_ARM ? toilet.extras().firstPerson().rightArm() : toilet.extras().firstPerson().leftArm();
+			check(fp != null && fp.vertexCount() > toilet.part(bone).vertexCount() && fp.hand() != null && fp.hand().equals(toilet.part(bone).hand())
+				&& rig.finger(CharacterModel.FingerRole.RING) == null && rig.fingers().stream().allMatch(CharacterModel.Finger::rigid),
+				"Skibidi Toilet " + bone + " has a detailed first-person grip at the held-item anchor and four rigid digits");
 		}
 		check(CharacterLibrary.get("Penguin").model().extras().waddleRadians() > 0.1F, "the penguin waddles");
 		check(CharacterLibrary.get("SpongeBob").model().extras().headTurn() == 0.3F && CharacterLibrary.get("Blue").model().extras().headTurn() == 0.0F,
@@ -1027,9 +1060,27 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 			"the white queen holds a rifle, " + queen.height() + " blocks tall");
 		check(queen.extras().rightRig().held() != null && queen.extras().rightRig().heldGlow() != null && queen.extras().rightRig().heldFirstPerson() != null,
 			"the queen's rifle is held in her hand, so it goes where her hand goes");
-		check(CharacterLibrary.byName("black wolf") == CharacterLibrary.get("Black Wolf") && CharacterLibrary.byName("67") == CharacterLibrary.get("Blue"),
-			"characters can be found by the name shown in menus");
 		check(CharacterLibrary.problems().isEmpty(), "no load problems, got " + CharacterLibrary.problems());
+	}
+
+	/** Distances passed by the renderer are squared; test the last point in each range and the very next point. */
+	private static void checkDetailTiers(String id, CharacterModel full) {
+		double d12 = 12 * 12, d28 = 28 * 28, d64 = 64 * 64;
+		CharacterModel balanced = full.forDistance(0, ModelGraphics.MEDIUM);
+		CharacterModel coarse = full.forDistance(0, ModelGraphics.LOW);
+		CharacterModel distant = full.simplest();
+		check(full.forFirstPerson(ModelGraphics.HIGH) == full && full.forDistance(d28, ModelGraphics.HIGH) == full
+			&& full.forDistance(Math.nextUp(d28), ModelGraphics.HIGH) == balanced && full.forDistance(d64, ModelGraphics.HIGH) == balanced
+			&& full.forDistance(Math.nextUp(d64), ModelGraphics.HIGH) == coarse, id + " High: original through 28, balanced through 64, then coarse");
+		check(full.forFirstPerson(ModelGraphics.MEDIUM) == balanced && full.forDistance(d12, ModelGraphics.MEDIUM) == balanced
+			&& full.forDistance(Math.nextUp(d12), ModelGraphics.MEDIUM) == coarse && full.forDistance(d28, ModelGraphics.MEDIUM) == coarse
+			&& full.forDistance(Math.nextUp(d28), ModelGraphics.MEDIUM) == distant && full.forDistance(15 * 15) == coarse && full.forDistance(40 * 40) == distant,
+			id + " Medium: balanced through 12, coarse through 28, then distant");
+		check(full.forFirstPerson(ModelGraphics.LOW) == coarse && full.forDistance(d12, ModelGraphics.LOW) == coarse
+			&& full.forDistance(Math.nextUp(d12), ModelGraphics.LOW) == distant, id + " Low: coarse through 12, then distant");
+		int f = full.quadCount(), b = balanced.quadCount(), c = coarse.quadCount(), d = distant.quadCount();
+		check(f > b && b > c && c < f * 0.85 && d < c * 0.8 && d > 300,
+			id + " original/balanced/coarse/distant: " + f + "/" + b + "/" + c + "/" + d + " polygons");
 	}
 
 	/**
@@ -1070,8 +1121,7 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 		check(Files.exists(folder.resolve("Frog.png")) && readString(folder.resolve("Frog.json")).contains("My Frog"), "upgrade: the changed old frog was kept");
 		check(CharacterLibrary.get("Frog").isModel() && CharacterLibrary.problems().stream().anyMatch(problem -> problem.startsWith("Frog.png: skipped")),
 			"upgrade: the 3D frog is used and Frog.png is reported: " + CharacterLibrary.problems());
-		check(readString(folder.resolve(".examples")).equals(
-			"Robot\nFrog\nAlien\nRobot 3D\nFrog 3D\nBurger\nPenguin\nSpongeBob\nSkinny Alien\nBlue\nWhite Queen\nBlack Wolf\n"),
+		check(readString(folder.resolve(".examples")).equals("Robot\nFrog\n" + V8_MARKER + "Skibidi Toilet\n"),
 			"upgrade: the examples list was updated");
 		check(readString(folder.resolve("README.txt")).contains("middle finger"), "upgrade: README.txt was updated");
 		context.runOnClient(client -> {
@@ -1083,7 +1133,7 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 			}
 			CharacterLibrary.reload();
 		});
-		check(CharacterLibrary.problems().isEmpty() && CharacterLibrary.all().size() == 10, "upgrade: ten 3D characters and no problems");
+		check(CharacterLibrary.problems().isEmpty() && CharacterLibrary.all().size() == MODELS.size(), "upgrade: eleven 3D characters and no problems");
 	}
 
 	/** Puts the robot back the way version 3 left it, with an old examples list: it gets updated, and the new characters arrive. */
@@ -1110,7 +1160,7 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 		});
 		check(readString(folder.resolve("Robot").resolve("model.obj")).equals(bundled(context, "Robot/model.obj")), "upgrade: the robot of version 3 was updated");
 		check(Files.isDirectory(folder.resolve("Penguin")) && Files.isDirectory(folder.resolve("Blue")), "upgrade: the new characters were added");
-		check(CharacterLibrary.problems().isEmpty() && CharacterLibrary.all().size() == 10, "upgrade from 3: ten characters and no problems");
+		check(CharacterLibrary.problems().isEmpty() && CharacterLibrary.all().size() == MODELS.size(), "upgrade from 3: eleven characters and no problems");
 	}
 
 	/**
@@ -1150,7 +1200,7 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 			}
 			CharacterLibrary.reload();
 		});
-		check(CharacterLibrary.problems().isEmpty() && CharacterLibrary.all().size() == 10 && CharacterLibrary.get("Penguin").model().extras().smoke() != null
+		check(CharacterLibrary.problems().isEmpty() && CharacterLibrary.all().size() == MODELS.size() && CharacterLibrary.get("Penguin").model().extras().smoke() != null
 			&& readString(folder.resolve("Penguin").resolve("model.obj")).equals(bundled(context, "Penguin/model.obj")),
 			"upgrade from 4: once the settings match again the penguin is updated too, and it smokes");
 	}
@@ -1177,7 +1227,7 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 				&& readString(folder.resolve(example).resolve("character.json")).equals(bundled(context, example + "/character.json")),
 				"upgrade: " + example + " of version 5 was updated");
 		}
-		check(CharacterLibrary.problems().isEmpty() && CharacterLibrary.all().size() == 10, "upgrade from 5: ten characters and no problems");
+		check(CharacterLibrary.problems().isEmpty() && CharacterLibrary.all().size() == MODELS.size(), "upgrade from 5: eleven characters and no problems");
 	}
 
 	/** Puts the examples back the way an older version left them: every one of them is updated. */
@@ -1189,8 +1239,17 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 		}
 		context.runOnClient(client -> {
 			try (java.nio.file.FileSystem jar = java.nio.file.FileSystems.newFileSystem(jarFile)) {
+				if (version == 8) {
+					// V8 shipped ten models and had never recorded the new installation key.
+					Path toilet = folder.resolve("Skibidi Toilet");
+					for (String file : MODEL_FILES) {
+						Files.delete(toilet.resolve(file));
+					}
+					Files.delete(toilet);
+					Files.writeString(folder.resolve(".examples"), V8_MARKER);
+				}
 				for (String example : examples) {
-					for (String file : List.of("model.obj", "character.json", "icon.png")) {
+					for (String file : MODEL_FILES) {
 						Files.copy(jar.getPath("assets/playercharacters/examples/" + example + "/" + file), folder.resolve(example).resolve(file),
 							java.nio.file.StandardCopyOption.REPLACE_EXISTING);
 					}
@@ -1201,10 +1260,43 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 			CharacterLibrary.reload();
 		});
 		for (String example : examples) {
-			check(readString(folder.resolve(example).resolve("model.obj")).equals(bundled(context, example + "/model.obj")),
-				"upgrade: " + example + " of version " + version + " was updated");
+			check(matchesBundledModel(folder, example), "upgrade from " + version + ": " + example + " matches bundled model, settings and icon");
 		}
-		check(CharacterLibrary.problems().isEmpty() && CharacterLibrary.all().size() == 10, "upgrade from " + version + ": ten characters and no problems");
+		check(CharacterLibrary.problems().isEmpty() && CharacterLibrary.all().size() == MODELS.size(), "upgrade from " + version + ": eleven characters and no problems");
+		if (version == 8) {
+			String key = V8_MARKER + "Skibidi Toilet\n";
+			Path icon = folder.resolve("Skibidi Toilet/icon.png");
+			check(readString(folder.resolve(".examples")).equals(key) && matchesBundledModel(folder, "Skibidi Toilet"),
+				"upgrade from 8: Skibidi Toilet model, settings and icon installed under one new key");
+			context.runOnClient(client -> {
+				try {
+					Files.delete(icon); // a deliberate deletion after installation must be respected on the next reload
+					CharacterLibrary.reload();
+					check(!Files.exists(icon) && CharacterLibrary.get("Skibidi Toilet").icon() == null && readString(folder.resolve(".examples")).equals(key),
+						"upgrade from 8: reload preserves a deleted Skibidi icon and does not append another key");
+					Files.copy(bundledPath("Skibidi Toilet/icon.png"), icon); // subsequent tests reload the complete example
+				} catch (IOException e) {
+					throw new AssertionError("Couldn't exercise the installed Skibidi icon", e);
+				}
+			});
+		}
+	}
+
+	private static Path bundledPath(String file) {
+		return FabricLoader.getInstance().getModContainer("playercharacters").orElseThrow().findPath("assets/playercharacters/examples/" + file).orElseThrow();
+	}
+
+	private static boolean matchesBundledModel(Path folder, String id) {
+		try {
+			for (String file : MODEL_FILES) {
+				if (Files.mismatch(folder.resolve(id).resolve(file), bundledPath(id + "/" + file)) != -1) {
+					return false;
+				}
+			}
+			return true;
+		} catch (IOException e) {
+			throw new AssertionError("Couldn't compare bundled " + id, e);
+		}
 	}
 
 	/** An example file as the mod has it. */
@@ -1239,7 +1331,153 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 			}
 			CharacterLibrary.reload();
 		});
-		check(CharacterLibrary.problems().isEmpty() && CharacterLibrary.all().size() == 11, "eleven characters and no problems");
+		List<String> loaded = CharacterLibrary.all().stream().map(PlayerCharacter::id).toList();
+		check(CharacterLibrary.problems().isEmpty() && loaded.equals(List.of("Blue", "Alien", "Black Wolf", "Burger", "Frog", "Penguin", "Robot",
+			"Skibidi Toilet", "Skinny Alien", "SpongeBob", "Tester", "White Queen")), "twelve characters including Tester and no problems: " + loaded);
+	}
+
+	private static void checkFirstPersonTiers(ClientGameTestContext context, String id) {
+		CharacterModel full = CharacterLibrary.get(id).model();
+		HumanoidArm side = context.computeOnClient(client -> client.player.getMainArm());
+		var drawn = new EnumMap<ModelGraphics, Integer>(ModelGraphics.class);
+		// End on Medium for the following punch, gesture and screenshot, just like the default client.
+		for (ModelGraphics tier : List.of(ModelGraphics.HIGH, ModelGraphics.LOW, ModelGraphics.MEDIUM)) {
+			int before = context.computeOnClient(client -> {
+				CharacterSettings.get().setModelGraphics(tier);
+				return FirstPersonHands.armsDrawn();
+			});
+			context.waitFor(client -> FirstPersonHands.armsDrawn() > before, 40);
+			var fp = (tier == ModelGraphics.HIGH ? full : full.forDistance(0, tier)).extras().firstPerson();
+			int expected = (side == HumanoidArm.RIGHT ? fp.rightArm() : fp.leftArm()).vertexCount();
+			int actual = context.computeOnClient(client -> FirstPersonHands.lastArmVertices());
+			drawn.put(tier, actual);
+			check(expected > 0 && actual == expected, id + " " + tier + " first-person " + side + " arm: drew " + actual + " vertices, expected " + expected);
+		}
+		check(drawn.get(ModelGraphics.LOW) < drawn.get(ModelGraphics.MEDIUM) && drawn.get(ModelGraphics.MEDIUM) < drawn.get(ModelGraphics.HIGH),
+			id + " first-person vertices decrease from the authored High grip to Medium to Low: " + drawn);
+	}
+
+	/** Sample the production arm submission on the render thread: no tick or partial frame can land between samples. */
+	private static int checkPunch(LocalPlayer player, String id) {
+		HumanoidArm main = player.getMainArm();
+		float old = player.oAttackAnim, current = player.attackAnim;
+		try {
+			player.oAttackAnim = player.attackAnim = 0.0F;
+			float relaxed = sampleCurl(main);
+			player.swing(InteractionHand.MAIN_HAND);
+			player.oAttackAnim = player.attackAnim = 0.5F; // same endpoints: getAttackAnim(partialTick) is always the peak
+			float fist = sampleCurl(main), other = sampleCurl(main.getOpposite());
+			check(player.swinging && player.swingingArm == InteractionHand.MAIN_HAND && relaxed > 0 && relaxed < 0.4F && fist > 0.8F && other > 0 && other < 0.4F,
+				id + " first-person punch: relaxed=" + relaxed + ", peak=" + fist + ", non-attacking hand=" + other);
+			return FirstPersonHands.armsDrawn();
+		} finally {
+			player.oAttackAnim = old;
+			player.attackAnim = current;
+		}
+	}
+
+	private static float sampleCurl(HumanoidArm side) {
+		SubmitNodeStorage nodes = new SubmitNodeStorage(); // don't queue duplicate arms in the live game frame
+		int before = FirstPersonHands.armsDrawn();
+		if (!FirstPersonHands.renderCharacterArm(new PoseStack(), nodes, LightTexture.FULL_BRIGHT, side)
+			|| FirstPersonHands.armsDrawn() != before + 1 || nodes.getSubmitsPerOrder().isEmpty()) {
+			throw new AssertionError("No first-person arm submitted for " + side);
+		}
+		return FirstPersonHands.lastHandPose().curl[2];
+	}
+
+	/** Picker choices belong to this client; old outfit messages are ordinary chat, not selection updates. */
+	private static void checkLocalSelections(Minecraft client) {
+		CharacterSettings settings = CharacterSettings.get();
+		UUID self = client.player.getUUID();
+		PlayerCharacter burger = CharacterLibrary.get("Burger"), alien = CharacterLibrary.get("Alien"), toilet = CharacterLibrary.get("Skibidi Toilet");
+		check(CharacterResolver.characterFor(self) == burger && CharacterResolver.characterFor(FRIEND) == alien, "our Burger pick did not change our Alien pick for Friend");
+		var friend = client.level.getPlayerByUUID(FRIEND);
+		var announcement = Component.literal("is playing as Black Wolf");
+		ClientReceiveMessageEvents.CHAT.invoker().onReceiveChatMessage(announcement, null, friend.getGameProfile(), ChatType.bind(ChatType.EMOTE_COMMAND, friend), Instant.now());
+		var whisper = Component.literal("[Player Characters] Friend is playing as White Queen");
+		boolean visible = ClientReceiveMessageEvents.ALLOW_CHAT.invoker().allowReceiveChatMessage(whisper, null, friend.getGameProfile(),
+			ChatType.bind(ChatType.MSG_COMMAND_INCOMING, friend), Instant.now());
+		check(visible && CharacterResolver.characterFor(FRIEND) == alien && friendRenderState(client).playercharacters$character() == alien,
+			"legacy outfit messages leave the local Alien visible and do not hide the whisper");
+		CharacterResolver.withPreview(FRIEND, toilet, 1.0F, () -> check(CharacterResolver.characterFor(FRIEND) == toilet
+			&& CharacterResolver.characterFor(self) == burger, "a Skibidi preview affects only the player being previewed"));
+		check(CharacterResolver.characterFor(FRIEND) == alien, "closing the preview restores the local Alien");
+		settings.setDefaultChoice(Choice.character("Skibidi Toilet"));
+		settings.setChoice(FRIEND, "Friend", Choice.DEFAULT);
+		check(settings.choiceFor(FRIEND).equals(Choice.DEFAULT) && CharacterResolver.characterFor(FRIEND) == toilet && CharacterResolver.characterFor(self) == burger,
+			"clearing a player override follows the local default without changing explicit picks");
+		settings.setChoice(FRIEND, "Friend", Choice.OWN_SKIN);
+		check(CharacterResolver.characterFor(FRIEND) == null, "explicit own skin overrides the local model default");
+		settings.setDefaultChoice(Choice.OWN_SKIN);
+		settings.setChoice(FRIEND, "Friend", Choice.character("Alien"));
+	}
+
+	/** Zero new frozen renders is a cache hit only if the wheel still submits every occupied slice. */
+	private static void checkWarmSlices(ClientGameTestContext context, int drawnBefore, String message) {
+		check(context.computeOnClient(client -> ((EmoteWheelScreen) client.screen).iconsShown() == 8 && EmoteIconRenderer.drawnCount() == drawnBefore),
+			message + " (8 submitted, 0 new frozen draws)");
+	}
+
+	private static CycleButton<?> graphicsButton(Minecraft client) {
+		for (GuiEventListener child : client.screen.children()) {
+			if (child instanceof CycleButton<?> button && button.getValue() instanceof ModelGraphics) {
+				return button;
+			}
+		}
+		throw new AssertionError("No graphics tier button in the character menu");
+	}
+
+	private static Path settingsFile() {
+		return FabricLoader.getInstance().getConfigDir().resolve("playercharacters.json");
+	}
+
+	private static void checkMenuTier(ClientGameTestContext context, ModelGraphics tier) {
+		String id = tier.name().toLowerCase(Locale.ROOT);
+		check(context.computeOnClient(client -> {
+			CycleButton<?> button = graphicsButton(client);
+			return button.getValue() == tier && CharacterSettings.get().modelGraphics() == tier
+				&& button.getMessage().getString().endsWith(Component.translatable("playercharacters.graphics." + id).getString());
+		}) && JsonParser.parseString(readString(settingsFile())).getAsJsonObject().get("modelGraphics").getAsString().equals(id),
+			"graphics menu shows " + tier + ", renderer setting agrees and JSON contains " + id);
+	}
+
+	private static void checkGraphicsMenu(ClientGameTestContext context) {
+		checkMenuTier(context, ModelGraphics.MEDIUM);
+		clickWidget(context, PlayerCharactersClientGameTest::graphicsButton);
+		checkMenuTier(context, ModelGraphics.HIGH);
+		String savedHigh = readString(settingsFile());
+		context.takeScreenshot("52a-menu-graphics-high");
+		clickWidget(context, PlayerCharactersClientGameTest::graphicsButton);
+		checkMenuTier(context, ModelGraphics.LOW);
+		String savedLow = readString(settingsFile());
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitFor(client -> client.screen == null, 40);
+		context.runOnClient(client -> {
+			// Older configs didn't have modelGraphics. Load one while the live setting is Low, then load the exact GUI-saved bytes.
+			JsonObject legacy = JsonParser.parseString(savedLow).getAsJsonObject();
+			legacy.remove("modelGraphics");
+			legacy.addProperty("othersPicks", true);
+			try {
+				Files.writeString(settingsFile(), legacy.toString());
+				CharacterSettings.get().load();
+				check(CharacterSettings.get().modelGraphics() == ModelGraphics.MEDIUM && CharacterResolver.characterFor(FRIEND) == CharacterLibrary.get("Alien")
+					&& CharacterResolver.characterFor(client.player.getUUID()) == CharacterLibrary.get("Burger"), "v8 config defaults to Medium and keeps both local picks");
+				Files.writeString(settingsFile(), savedHigh);
+				CharacterSettings.get().load();
+				check(CharacterSettings.get().modelGraphics() == ModelGraphics.HIGH, "High saved by the menu reloads from disk over live Medium");
+				Files.writeString(settingsFile(), savedLow);
+				CharacterSettings.get().load();
+			} catch (IOException e) {
+				throw new AssertionError("Couldn't round-trip menu settings", e);
+			}
+		});
+		context.getInput().pressKey(InputConstants.KEY_K);
+		context.waitForScreen(CharacterMenuScreen.class);
+		checkMenuTier(context, ModelGraphics.LOW);
+		context.takeScreenshot("52b-menu-reopened-low");
+		clickWidget(context, PlayerCharactersClientGameTest::graphicsButton);
+		checkMenuTier(context, ModelGraphics.MEDIUM);
 	}
 
 	private static void setChoice(ClientGameTestContext context, Choice choice) {
@@ -1323,8 +1561,9 @@ public class PlayerCharactersClientGameTest implements FabricClientGameTest {
 			Area area = found instanceof AbstractWidget widget
 				? new Area(widget.getX(), widget.getY(), widget.getWidth(), widget.getHeight())
 				: (Area) found;
-			int scale = client.getWindow().getGuiScale();
-			return new double[] {(area.x() + area.width() / 2.0) * scale, (area.y() + area.height() / 2.0) * scale};
+			var window = client.getWindow();
+			return new double[] {(area.x() + area.width() / 2.0) * window.getScreenWidth() / window.getGuiScaledWidth(),
+				(area.y() + area.height() / 2.0) * window.getScreenHeight() / window.getGuiScaledHeight()};
 		});
 		context.getInput().setCursorPos(position[0], position[1]);
 		context.getInput().pressMouse(GLFW.GLFW_MOUSE_BUTTON_LEFT);

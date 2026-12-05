@@ -1,17 +1,18 @@
 # Player Characters
 
-A client-side Fabric mod for **Minecraft 1.21.11**. It shows players on a server as characters you choose: 3D
-characters or skins you make yourself. The mod comes with ten 3D characters: an Alien, a Robot, a Frog, a Burger, a
-smoking Penguin, SpongeBob, a Skinny Alien, 67, the **White Queen** (a chess queen with a sniper rifle) and the
-**Black Wolf** (three tails with blue flames, walking on four legs).
+**v9.0.0 · Fabric · Minecraft 1.21.11** — [Install](#install)
+
+Choose how each player looks on your screen, including yourself. Use a skin or 3D model you made, or pick from
+**11 bundled 3D characters**: Alien, Robot, Frog, Burger, Penguin, SpongeBob, Skinny Alien, 67, White Queen,
+Black Wolf and **Skibidi Toilet**, new in v9.
 
 - Mouths open while players talk in [Simple Voice Chat](https://modrinth.com/plugin/simple-voice-chat).
 - Press **B** for the emote wheel: 32 emotes like the Default Dance, the 67, the Floss and the Griddy. You can walk,
   run and jump while you dance; sneaking stops the emote. You can give the dances your own music.
-- Arms bend at the elbows in emotes, for every character and for normal Minecraft players, and the 3D characters'
-  fingers curl: fists, pointing, rock horns, the middle finger.
+- Emotes use bent elbows and, on 3D characters, jointed fingers. [Hand placement](#elbows-and-fingers) accounts
+  for short arms and wide bodies.
 - Farting and the middle finger are on the wheel too, or type "fart", "fuck you" or "fuck off" in chat.
-- Players who have the mod see your character and your emotes, and you see theirs.
+- Character choices stay on your client. You can [share an emote](#sharing-an-emote) you play from the wheel.
 - In first person you see your character's own hand: relaxed fingers that move a little, a fist when you punch, your
   middle finger, and a green screen when you fart.
 - The penguin's cigarette glows and smokes, and every few seconds it blows out a puff.
@@ -19,13 +20,21 @@ smoking Penguin, SpongeBob, a Skinny Alien, 67, the **White Queen** (a chess que
 While a player is shown as a character, you don't see their armor, but you still see their name tag and (except for
 the queen and the wolf) the item they're holding.
 
+| Skibidi Toilet waving with a pipe arm | Character menu (K) |
+|---|---|
+| ![Skibidi Toilet waving](screenshots/v9-skibidi-wave.png) | ![Character menu with Model graphics and Share emotes settings](screenshots/v9-character-menu.png) |
+
+| Emote wheel (B): Skibidi Toilet | The same wheel as the Black Wolf |
+|---|---|
+| ![Wheel showing Skibidi Toilet in eight poses](screenshots/v9-wheel-skibidi-toilet.png) | ![Wheel showing Black Wolf in eight poses](screenshots/v9-wheel-black-wolf.png) |
+
 | White Queen | Her rifle follows where she looks | Black Wolf | At night its eyes, runes and flames glow |
 |---|---|---|---|
 | ![White Queen](screenshots/white-queen-hype.png) | ![Queen aiming](screenshots/white-queen-aiming.png) | ![Black Wolf](screenshots/black-wolf.png) | ![Black Wolf at night](screenshots/black-wolf-night.png) |
 
-| Emote wheel (B) | The pictures show your own character | Walking while dancing | The wolf stands up to dance |
-|---|---|---|---|
-| ![Emote wheel](screenshots/emote-wheel.png) | ![Emote wheel as the wolf](screenshots/emote-wheel-wolf.png) | ![Walking while dancing](screenshots/emote-walking.png) | ![Wolf dancing](screenshots/black-wolf-dance.png) |
+| Walking while dancing | The wolf stands up to dance |
+|---|---|
+| ![Walking while dancing](screenshots/emote-walking.png) | ![Wolf dancing](screenshots/black-wolf-dance.png) |
 
 | Default Dance | Griddy | 67 | Jumping Jacks |
 |---|---|---|---|
@@ -61,24 +70,21 @@ These four are saying "fuck you" with their own fingers.
 |---|---|---|
 | ![Alien side](screenshots/alien-side.png) | ![Armor](screenshots/armor-normal.png) | ![Armor hidden](screenshots/armor-hidden.png) |
 
-| Character menu (K) | Choosing a character | Key binds |
-|---|---|---|
-| ![Menu](screenshots/menu.png) | ![Picker](screenshots/picker.png) | ![Key binds](screenshots/key-binds.png) |
+| Choosing a character | Key binds |
+|---|---|
+| ![Character picker](screenshots/picker.png) | ![Key binds](screenshots/key-binds.png) |
 
 ## Install
 
 1. Install [Fabric Loader](https://fabricmc.net/use/) 0.20.1 or newer for Minecraft 1.21.11.
-2. Put these in your `.minecraft/mods` folder:
-   - `player-characters-8.0.0.jar` (this mod), from the [Releases page](https://github.com/itamarbleiberg/buti1/releases)
+2. Remove any older `player-characters-*.jar` from `.minecraft/mods`, then put these files there:
+   - [Download `player-characters-9.0.0.jar`](https://raw.githubusercontent.com/itamarbleiberg/buti1/download/player-characters-9.0.0.jar)
    - [Fabric API](https://modrinth.com/mod/fabric-api) for 1.21.11
-   - [Simple Voice Chat](https://modrinth.com/plugin/simple-voice-chat) for Fabric 1.21.11 (optional: needed for
-     talking mouths; the server must have Simple Voice Chat too, as usual)
+   - Optional: [Simple Voice Chat](https://modrinth.com/plugin/simple-voice-chat) for Fabric 1.21.11. Talking mouths
+     need Simple Voice Chat on both your client and the server.
 
-The server does **not** need this mod. Players who don't have it see normal players and read your emotes as chat
-messages. Players who have it see each other's characters and emotes (see
-[Seeing each other's characters](#seeing-each-others-characters)).
-
-Remove older versions of `player-characters-*.jar` from the mods folder first: two versions of the same mod don't load.
+Player Characters runs on your client; the server and other players don't need to install it. Players without the
+mod see normal Minecraft appearances. A [shared emote](#sharing-an-emote) appears to them as ordinary chat.
 
 ## Use
 
@@ -92,26 +98,43 @@ Change the keys in **Options > Controls > Key Binds > Player Characters**.
 
 In the character menu:
 
-- Every player on the server is listed (you are first). Click the button next to a player to pick their
-  character. The picker shows your own player as the highlighted character, with its mouth opening and closing.
-  What you pick for yourself is what other players with the mod see you as.
+- Every player on the server is listed (you are first). Click the button next to a player to preview and choose
+  their appearance. This changes only your view, even when you choose a character for yourself.
 - **Default** decides what everyone you haven't picked for looks like: their own skin, a random character
   (each player always gets the same one), or one specific character.
+- **Model graphics** sets the detail of 3D characters on your client. It starts at **Medium**; see the
+  [distance thresholds](#model-graphics).
 - **Talking mouths** does the same as the U key.
 - **Farts** and **Middle finger** turn those emotes on or off, for everyone you see.
 - **Emote music** turns the dances' music on or off (its volume is "Jukebox/Note Blocks" in the sound settings).
-- **Share with players** decides whether your emotes and your character are told to the other players, and
-  **Their own picks** whether players who have the mod are shown as the character they picked for themselves (see
-  below). A player who did that has "Their pick: ..." on their button.
+- **Share emotes** controls whether playing an emote from the wheel sends it to chat. Turn it off to keep your
+  wheel emotes local.
 - **Characters folder** opens the folder with your characters, **Music folder** the one for your own emote music.
   **Reload** loads new or changed files.
 
 Your choices are saved in `.minecraft/config/playercharacters.json`.
 
+### Model graphics
+
+The farther a 3D character is from the camera, the simpler the mesh the game draws. Each row shows the mesh used
+at each distance in blocks (the upper bound is included):
+
+| Setting | Up to 12 | Over 12 to 28 | Over 28 to 64 | Over 64 |
+|---|---|---|---|---|
+| Low | Coarse | Distant | Distant | Distant |
+| **Medium (default)** | Balanced | Coarse | Distant | Distant |
+| High | Original | Original | Balanced | Coarse |
+
+Choose Low to draw fewer polygons, or High to see the original model up close. This changes geometry, not the
+animations: jaws still open, fingers curl and tails sway. First-person hands and the character picker use the
+close-up detail for your setting. The [emote wheel](#emote-wheel) uses fixed preview distances instead.
+
 ## Emote wheel
 
-Press **B** (or hold it). The wheel shows 8 emotes at a time, on 4 pages. Each picture is your own character in that
-emote, and the middle shows your character doing the highlighted one:
+Press **B** (or hold it). The wheel shows 8 emotes at a time, on 4 pages. Each slice shows your character frozen
+in a pose. The wheel caches these portraits instead of drawing eight models every frame; changing the page, your
+appearance or the graphics setting refreshes them. Only the center animates the highlighted emote, sampling its
+pose in steps of 125 ms on Low, 80 ms on Medium and 50 ms on High. This doesn't limit game FPS.
 
 - Point the mouse at an emote, or scroll: scrolling past the last one of a page goes to the next page. The arrow keys,
   the number keys 1 to 8 and the **<** **>** buttons work too.
@@ -139,9 +162,13 @@ emotes and uses its front legs as arms.
 
 ### Elbows and fingers
 
-Emotes bend the arms at the elbows instead of pointing straight arms at things: fists pump with bent elbows in the
-Default Dance, the hand goes to the chin to think, the forearm stands up to wave, the arms fold for the chicken dance,
-and the elbows bend as the body goes down in push-ups. The forearm also turns, so palms face up in the 67 and the shrug.
+Emotes bend the arms at the elbows: fists pump in the Default Dance, a forearm lifts to wave, and elbows bend as
+the body goes down in push-ups. The forearm also turns, so palms face up in the 67 and the shrug.
+
+In v9, hand placement uses each model's arm length and the shape of its posed torso, head and moving jaw. A
+facepalm aims for the face, not its center; the solver also checks the forearm and curled fingers to reduce
+clipping along the way. A wide character with short arms can clap toward its front corners without its palms
+meeting. The arms don't stretch to force contact, and some poses can still overlap.
 
 - **3D characters** bend smoothly at the elbow (the arm's surface bends over a short stretch, so it doesn't tear), and
   their fingers curl at their joints. Emotes that need fingers use them: fists in the Default Dance, Hype and Flex,
@@ -189,47 +216,39 @@ As a 3D character you see your character's own arm, drawn bigger than on the cha
 fingers are relaxed, each a little more curled than the one before, and they move a little all the time. When you
 punch, the hand closes into a fist (the wolf's toes curl in). The queen holds her rifle.
 
-## Seeing each other's characters
+## Sharing an emote
 
-This mod only runs on clients, so it tells other players things through chat:
+With **K → Share emotes** enabled, choosing **Wave** on the wheel while someone else is online plays the wave
+locally and sends `/me waves` to public chat. Other clients with the mod show the wave on whichever skin or
+character **they** chose for you. Everyone else just sees the chat line. The wheel sends at most one message
+every two seconds.
 
-- When you join a server where someone else is online, and whenever you pick another character for yourself, it sends
-  a `/me` message: "* Steve is playing as Black Wolf" (or "* Steve is using their own skin").
-- Players who have the mod then see you as the Black Wolf, and their mod whispers back what they are playing as
-  (`/msg Steve [Player Characters] Alex is playing as Frog`). Those whispers are hidden from the chat of players
-  with the mod. Players without the mod just read the `/me` line.
-- Playing an emote sends a `/me` message such as "* Steve does the Default Dance" (at most one every 2 seconds), and
-  players with the mod see your character do it. Typing `/me waves` yourself works too.
-- They need the same character: the ten that come with the mod work unless they deleted them. For characters you
-  made, the other player needs one with the same name in their characters folder; otherwise they see what they picked
-  for you.
-- **Share with players** off: nothing is sent, and only you see your emotes. **Their own picks** off: you choose what
-  everyone looks like, even players who picked a character for themselves.
+Turn **Share emotes** off to play from the wheel without posting. The switch only controls what you send; it
+doesn't mute other players' shared emotes. Joining a server, browsing the wheel or changing a character doesn't
+send a message, and you don't need matching models.
 
 ## Characters
 
-Characters live in `.minecraft/config/playercharacters/characters/`. The mod puts ten 3D examples there (the eight
-older ones, the White Queen and the Black Wolf; 67 is in the folder `Blue`) and a `README.txt` with the details below.
-The penguin smokes: the tip of its cigarette glows (also at night), a thin plume of gray smoke rises from it, and
-every few seconds it blows out a puff. The smoke comes out where the cigarette is drawn, so it follows the head through
-dances too. In your own first-person view only the puffs show, out in front of you; the plume would be right in front
-of your eyes.
+Characters live in `.minecraft/config/playercharacters/characters/`. On a fresh install the mod puts all 11
+bundled models there (`67` uses the folder `Blue`) along with a `README.txt` for making your own.
 
+- **Skibidi Toilet**: a grinning head turns above a porcelain bowl and tank, which stay facing forward. Its eyes
+  blink, its jaw opens when talking, and the jointed grippers on its pipe arms can wave or hold an item. The
+  [official Series One figure](https://skibiditoilet.shop/products/skibidi-toilet-mystery-collector-figure-series-one)
+  was a visual reference for the silhouette only. The mesh and vertex colors were made for this mod; no product
+  photo or external model is bundled.
+- **Penguin**: its cigarette tip glows at night. Smoke follows it through dances, with a bigger puff every few
+  seconds. Only the puffs show in first person, so the plume doesn't block your view.
 - **White Queen**: a white chess queen with a face, a crown and pearls, holding a sniper rifle with a scope. Both
   arms aim the rifle wherever she looks, and in first person you see the rifle in your hand. She doesn't show held
   items, because her hands are on the rifle.
 - **Black Wolf**: a big black wolf with thick fur, a mane, glowing blue eyes and runes, and three tails that sway and
   burn with blue soul flames. It walks and runs on four legs, leaves dark mist when it sprints, and stands up on its
-  back legs for emotes. Version 8 made it about half as heavy to draw: about 25,000 polygons instead of 51,000 (bigger,
-  fewer fur tufts and smoother surfaces that look the same from a few blocks away), and its tails bend much faster.
-  In the test benchmark (one wolf 3 blocks away), preparing it went from 8.9 to 3.5 ms a frame, and the game from 37
-  to 55 fps.
+  back legs for emotes.
 
-Upgrading: examples from older versions are updated (version 8 gives all ten elbows and fingers that curl, and a
-lighter wolf), and the version 2 skin Robot and Frog are replaced by the 3D ones. If you
-changed any file of an example, that whole example is kept as it is, so a new model never gets old settings. Deleted
-examples don't come back. If a skin and a 3D folder have the same name, the 3D one is used and the menu tells you which
-file was skipped.
+Upgrading from v8 adds Skibidi Toilet once. Unchanged bundled examples can be updated; if you edited an example,
+its files are kept together rather than mixing your edits with a new model. Deleted examples don't come back.
+If a skin and a 3D folder have the same name, the 3D one is used and the menu tells you which file was skipped.
 
 ### 3D characters
 
@@ -286,11 +305,10 @@ A folder with a `model.obj`, like `Alien/`:
   the Burger has only a head pivot, so its bun turns with the head.
 - `icon.png` (optional): picture for the menu.
 
-The ten examples were made for this mod by [`tools/CharacterModels.java`](tools/CharacterModels.java), which
-sculpts them from mathematical shapes, so they can be changed and rebuilt
-(`java tools/CharacterModels.java <folder> [previewFolder] [name]`). The fart sounds are synthesized by
-[`tools/make_fart_sounds.py`](tools/make_fart_sounds.py), and the emote wheel's pictures are drawn by
-[`tools/EmoteWheelTextures.java`](tools/EmoteWheelTextures.java).
+All 11 bundled models are generated by [`tools/CharacterModels.java`](tools/CharacterModels.java). To rebuild
+one, run `java tools/CharacterModels.java <folder> [previewFolder] [name]`. The fart sounds are synthesized by
+[`tools/make_fart_sounds.py`](tools/make_fart_sounds.py). [`tools/EmoteWheelTextures.java`](tools/EmoteWheelTextures.java)
+draws the wheel's wedges, hub and arrows; the character portraits are rendered in game.
 
 ### Skin characters
 
@@ -330,10 +348,12 @@ their skin on it.
   the hips, and leaving the legs to walking while the player moves. Emotes that jump, spin, lie down or sit move the
   whole character where the renderer turns it (`AvatarRendererMixin`). `EmoteMusic` streams your own .ogg files
   through Fabric's sound API.
-- `EmoteWheelScreen` is the wheel. `EmoteIconRenderer` draws each picture once, as your character frozen in that
-  emote, into a texture that the wheel reuses.
-- `EmoteChat` shares emotes as `/me` messages, and `CharacterSharing` tells other players with the mod what you
-  are playing as, and listens for what they are playing as.
+- `EmoteWheelScreen` submits eight still portraits and one animated center preview. On a cache hit,
+  `EmoteIconRenderer` reuses the texture without posing or rendering the player again. Changing equipment, switching
+  emotes or reloading models can require a redraw. The slices select model detail as if seen from 20 blocks away;
+  the animated center uses 32 blocks.
+- `EmoteChat` recognizes deliberate emote actions in chat. `CharacterResolver` draws the sender using the viewer's
+  local character choice.
 - Elbows and fingers: `EmotePose` has each elbow's bend, the forearm's twist and every finger's curl, and can work
   out an arm reaching for a point (two-joint inverse kinematics, `rightHandAt`). `HandShape` has the hand shapes.
   `CharacterPoses.arms` puts this frame's bends on the render state (`ArmPose`), and `ArmBender` bends a 3D arm's
@@ -344,10 +364,9 @@ their skin on it.
   `TailMotion` bends tails: once per frame it works out each tail's bend at 32 steps along it, and every corner uses
   the two nearest. Glowing parts are drawn at full brightness, and `CharacterParticles` puts the particles from
   character.json where their parts are.
-- 3D characters also blink, breathe, nod a little while talking and bob as they walk (`CharacterPoses`). Far away the
-  renderer draws simpler copies of each model, made when it loads by merging nearby corners (`ModelDetail`): about a
-  third of the polygons from 12 blocks, a fifth from 28 (less is removed from the wolf, whose surfaces are already
-  coarse).
+- 3D characters blink, breathe, nod while talking and bob as they walk (`CharacterPoses`). `ModelDetail` builds
+  simpler meshes when a model loads. The renderer selects one by [quality and distance](#model-graphics), while
+  `EmoteClearance` fits the arms against the full-detail shape so moving the camera doesn't change their reach.
 - In first person, `AvatarRendererMixin` swaps in a 3D character's own arm, `ItemInHandRendererMixin` and
   `FirstPersonHands` draw it (and raise the middle finger) in front of the camera, and `FartScreen` is a HUD layer
   with the green screen and its bubbles. `CigaretteSmoke` makes the penguin's smoke where the renderer last drew the
@@ -367,13 +386,7 @@ Gradle must run on **Java 25** (required by Fabric Loom 1.19); the mod itself ta
 
 The jar ends up in `build/libs/`.
 
-`./gradlew runClientGameTest` starts the game, creates a world and checks the mod end to end (the ten example
-characters and their elbows and fingers, a skin character on another player in armor, talking jaws, farts and middle
-fingers typed in chat, the penguin's smoke, the wolf trotting, standing up for emotes and its flames, the queen aiming,
-elbows bending and hands making fists and rock horns, Minecraft's arms bending without a chestplate and staying
-straight with one, your own arm, relaxed hand, punching fist, middle finger and green screen in first person, 17 emotes
-on other players, walking during emotes and sneaking to stop them, the emote wheel and its pictures, your own music,
-sharing characters through chat, blinking, the simpler far-away copies, all three keys, the menus, upgrading folders
-from versions 2 to 7), saving screenshots to
-`build/run/clientGameTest/screenshots/`. If Simple Voice Chat is added to the test game, it also plays real voice
-chat audio and checks that mouths react to it.
+`./gradlew runClientGameTest` starts a client world and checks the 11 bundled models, character choices, emotes
+and talking jaws. The checks include arm clearance, first-person hands, the graphics tiers, wheel portraits and
+upgrading a v8 characters folder. Screenshots go to `build/run/clientGameTest/screenshots/`. With Simple Voice Chat
+in the test game, the suite also plays voice audio and checks that mouths react.

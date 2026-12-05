@@ -132,6 +132,9 @@ public final class CharacterPoses {
 		CharacterRenderState characterState = (CharacterRenderState) state;
 		EmotePose emote = characterState.playercharacters$emote();
 		float raise = characterState.playercharacters$middleFinger();
+		float weight = emote == null ? 0 : emote.weight;
+		float fart = characterState.playercharacters$fart();
+		EmoteClearance clearance = Math.max(weight, Math.max(raise, fart)) > 0 ? EmoteClearance.prepare(model, character, characterState.playercharacters$jaw()) : null;
 		for (int side = 0; side < 2; side++) {
 			boolean right = side == 0;
 			Bone bone = right ? Bone.RIGHT_ARM : Bone.LEFT_ARM;
@@ -147,15 +150,19 @@ public final class CharacterPoses {
 			if (right && raise > 0.0F && character != null && character.extras().fingerGesture()) {
 				pose.blend(GESTURE_ELBOW, GESTURE_TWIST, HandShape.MIDDLE_FINGER, raise);
 			}
-			if (character == null && pose.bend != 0.0F && VanillaArms.canBend(state, right)) {
-				// Minecraft's own model: the arm is drawn again bent at the elbow (see VanillaArms), without the forearm's twist.
-				VanillaArms.hide(right ? model.rightArm : model.leftArm);
-				pose.twist = 0.0F;
-			} else if ((character == null || character.extras().rig(bone) == null) && pose.bend != 0.0F) {
-				(right ? model.rightArm : model.leftArm).xRot -= straightened(pose.bend);
-				pose.bend = 0.0F;
-				pose.twist = 0.0F;
+			float gesture = right ? raise : 0;
+			float active = Math.max(weight, Math.max(gesture, fart));
+			if (clearance == null || active <= 0) continue;
+			ModelPart arm = right ? model.rightArm : model.leftArm;
+			boolean replacement = right && raise > 0 && character != null && character.extras().middleFinger() != null;
+			boolean rigid = character == null ? !VanillaArms.canBend(state, right) : character.extras().rig(bone) == null || replacement;
+			if (character == null) pose.twist = 0; // the baked cube bends, but does not twist
+			if (rigid && !replacement && pose.bend != 0) {
+				arm.xRot -= straightened(pose.bend);
+				pose.bend = pose.twist = 0;
 			}
+			clearance.fit(arm, pose, right, rigid, replacement, emote, active, gesture);
+			if (character == null && !rigid && pose.bend != 0) VanillaArms.hide(arm);
 		}
 	}
 

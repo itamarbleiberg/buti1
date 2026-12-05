@@ -1,5 +1,6 @@
 package com.playercharacters.character;
 
+import com.playercharacters.config.ModelGraphics;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -163,9 +164,9 @@ public final class CharacterModel {
 			return null;
 		}
 
-		/** The same joints with these fingers and held thing (for the simpler copies drawn far away). */
-		public ArmRig withParts(List<Finger> newFingers, @Nullable Part newHeld, @Nullable Part newHeldGlow) {
-			return new ArmRig(this.shoulder, this.elbow, this.wrist, this.hinge, this.blend, newFingers, newHeld, newHeldGlow, null);
+		/** Same joints and pose data at a different mesh resolution. */
+		public ArmRig withParts(List<Finger> newFingers, @Nullable Part newHeld, @Nullable Part newHeldGlow, @Nullable Part newHeldFirstPerson) {
+			return new ArmRig(this.shoulder, this.elbow, this.wrist, this.hinge, this.blend, newFingers, newHeld, newHeldGlow, newHeldFirstPerson);
 		}
 	}
 
@@ -235,10 +236,10 @@ public final class CharacterModel {
 	private final Vector3f butt;
 	private final float height;
 	private final Extras extras;
-	/** Simpler copies for drawing far away (see {@link #forDistance}). */
-	private CharacterModel[] simpler = new CharacterModel[0];
-	/** Beyond these distances (squared, in blocks) the simpler copies are drawn. */
-	private static final double[] SIMPLER_FROM = {12.0 * 12.0, 28.0 * 28.0};
+	// Built before publishing the original. A model without a cache (including an already selected LOD) selects itself.
+	private CharacterModel balanced = this;
+	private CharacterModel coarse = this;
+	private CharacterModel distant = this;
 
 	/**
 	 * @param jawOpenRadians how far the jaw turns when fully open; negative opens it upward (like a lid)
@@ -261,62 +262,78 @@ public final class CharacterModel {
 		return this.parts.get(bone);
 	}
 
-	/** The copy of this model to draw at this (squared) distance: simpler further away, where details are too small to see. */
+	/** World and GUI renderers share this lookup. Distances are squared blocks; the original is High's near mesh. */
+	public CharacterModel forDistance(double distanceSquared, ModelGraphics graphics) {
+		return switch (graphics) {
+			case HIGH -> distanceSquared <= 28 * 28 ? this : distanceSquared <= 64 * 64 ? this.balanced : this.coarse;
+			case MEDIUM -> distanceSquared <= 12 * 12 ? this.balanced : distanceSquared <= 28 * 28 ? this.coarse : this.distant;
+			case LOW -> distanceSquared <= 12 * 12 ? this.coarse : this.distant;
+		};
+	}
+
+	/** Distance selection at the default quality. */
 	public CharacterModel forDistance(double distanceSquared) {
-		for (int i = this.simpler.length - 1; i >= 0; i--) {
-			if (distanceSquared > SIMPLER_FROM[i]) {
-				return this.simpler[i];
-			}
-		}
-		return this;
+		return this.forDistance(distanceSquared, ModelGraphics.MEDIUM);
 	}
 
-	/** The simplest copy, for small pictures like the emote wheel's. */
+	/** Hands use the near tier regardless of the camera distance. Its authored FP overrides have a finer budget. */
+	public CharacterModel forFirstPerson(ModelGraphics graphics) {
+		return this.forDistance(0, graphics);
+	}
+
 	public CharacterModel simplest() {
-		return this.simpler.length == 0 ? this : this.simpler[this.simpler.length - 1];
+		return this.distant;
 	}
 
-	/** Makes the simpler copies used far away. Called once, when the character is loaded. */
+	/** Once per model load. Each progressively smaller mesh can share unchanged Parts with the previous one. */
 	void makeSimplerCopies() {
-		CharacterModel[] copies = new CharacterModel[ModelDetail.CELLS.length];
-		for (int i = 0; i < copies.length; i++) {
-			copies[i] = this.simplified(ModelDetail.CELLS[i]);
-		}
-		this.simpler = copies;
+		this.balanced = this.simplified(new ModelDetail(this.height * 0.027F, 3), true);
+		this.coarse = this.balanced.simplified(new ModelDetail(this.height * 0.070F, 1.5F), true);
+		this.distant = this.coarse.simplified(new ModelDetail(this.height * 0.095F, 1), false);
 	}
 
-	private CharacterModel simplified(float cell) {
+	// Smaller cells preserve facial silhouettes, separately animated digits, and arms seen right up against the camera.
+	private static final float BODY_SCALE = 1.0F, FACE_SCALE = 0.7F, FINGER_SCALE = 0.5F, FP_SCALE = 0.60F;
+
+	private CharacterModel simplified(ModelDetail detail, boolean keepFirstPerson) {
 		Map<Bone, Part> parts = new EnumMap<>(Bone.class);
-		this.parts.forEach((bone, part) -> parts.put(bone, ModelDetail.simplify(part, cell)));
+		this.parts.forEach((bone, part) -> parts.put(bone, detail.simplify(part, bone == Bone.HEAD || bone == Bone.JAW ? FACE_SCALE : BODY_SCALE)));
 		Extras e = this.extras;
 		List<Tail> tails = new ArrayList<>();
 		for (Tail tail : e.tails()) {
-			tails.add(new Tail(ModelDetail.simplify(tail.part(), cell), tail.glow() == null ? null : ModelDetail.simplify(tail.glow(), cell), tail.base(),
-				tail.length(), tail.tip(), tail.index()));
+			tails.add(new Tail(detail.simplify(tail.part(), BODY_SCALE), simplify(detail, tail.glow(), FACE_SCALE),
+				tail.base(), tail.length(), tail.tip(), tail.index()));
 		}
-		// Far away nobody sees first-person arms, so the simpler copies don't keep them.
-		Extras extras = new Extras(simplify(e.madParts(), cell), simplify(e.calmParts(), cell),
-			e.middleFinger() == null ? null : ModelDetail.simplify(e.middleFinger(), cell), e.waddleRadians(), e.headTurn(), e.smoke(),
-			simplify(e.blinkParts(), cell), e.bounce(), simplify(e.glowParts(), cell), tails, e.stance(), e.arms(), e.hideHeldItems(), FirstPerson.NONE,
-			e.particles(), simplify(e.rightRig(), cell), simplify(e.leftRig(), cell));
+		FirstPerson fp = e.firstPerson();
+		FirstPerson firstPerson = keepFirstPerson ? new FirstPerson(simplify(detail, fp.rightArm(), FP_SCALE), simplify(detail, fp.leftArm(), FP_SCALE),
+			simplify(detail, fp.middleFinger(), FP_SCALE)) : FirstPerson.NONE;
+		Extras extras = new Extras(simplify(e.madParts(), detail), simplify(e.calmParts(), detail), simplify(detail, e.middleFinger(), FACE_SCALE),
+			e.waddleRadians(), e.headTurn(), e.smoke(), simplify(e.blinkParts(), detail), e.bounce(), simplify(e.glowParts(), detail), tails,
+			e.stance(), e.arms(), e.hideHeldItems(), firstPerson, e.particles(),
+			simplify(e.rightRig(), detail, keepFirstPerson), simplify(e.leftRig(), detail, keepFirstPerson));
 		return new CharacterModel(parts, this.texture, this.jawOpenRadians, this.hip, this.butt, this.height, extras);
 	}
 
-	private static @Nullable ArmRig simplify(@Nullable ArmRig rig, float cell) {
+	private static @Nullable Part simplify(ModelDetail detail, @Nullable Part part, float scale) {
+		return part == null ? null : detail.simplify(part, scale);
+	}
+
+	private static @Nullable ArmRig simplify(@Nullable ArmRig rig, ModelDetail detail, boolean keepFirstPerson) {
 		if (rig == null) {
 			return null;
 		}
 		List<Finger> fingers = new ArrayList<>();
 		for (Finger finger : rig.fingers()) {
-			fingers.add(finger.withParts(ModelDetail.simplify(finger.part(), cell), null));
+			fingers.add(finger.withParts(detail.simplify(finger.part(), FINGER_SCALE),
+				keepFirstPerson ? simplify(detail, finger.firstPerson(), FINGER_SCALE * FP_SCALE) : null));
 		}
-		return rig.withParts(fingers, rig.held() == null ? null : ModelDetail.simplify(rig.held(), cell),
-			rig.heldGlow() == null ? null : ModelDetail.simplify(rig.heldGlow(), cell));
+		return rig.withParts(fingers, simplify(detail, rig.held(), FACE_SCALE), simplify(detail, rig.heldGlow(), FACE_SCALE),
+			keepFirstPerson ? simplify(detail, rig.heldFirstPerson(), FACE_SCALE * FP_SCALE) : null);
 	}
 
-	private static Map<Bone, Part> simplify(Map<Bone, Part> parts, float cell) {
+	private static Map<Bone, Part> simplify(Map<Bone, Part> parts, ModelDetail detail) {
 		Map<Bone, Part> simpler = new EnumMap<>(Bone.class);
-		parts.forEach((bone, part) -> simpler.put(bone, ModelDetail.simplify(part, cell)));
+		parts.forEach((bone, part) -> simpler.put(bone, detail.simplify(part, FACE_SCALE)));
 		return simpler;
 	}
 

@@ -67,6 +67,7 @@ public final class CharacterLibrary {
 		EXAMPLES.put("Blue", modelFiles("Blue"));
 		EXAMPLES.put("White Queen", modelFiles("White Queen"));
 		EXAMPLES.put("Black Wolf", modelFiles("Black Wolf"));
+		EXAMPLES.put("Skibidi Toilet", modelFiles("Skibidi Toilet"));
 		// Versions 1 and 2 had the robot and the frog as skins.
 		REPLACES.put("Robot 3D", Map.of(
 			"Robot.png", "c25c1b4982abf476bbd50ea787b432fda2d01fe0ee381a091ca265e12408e539",
@@ -177,7 +178,6 @@ public final class CharacterLibrary {
 
 	private static volatile List<PlayerCharacter> characters = List.of();
 	private static volatile Map<String, PlayerCharacter> byId = Map.of();
-	private static volatile Map<String, PlayerCharacter> byName = Map.of();
 	private static volatile List<String> problems = List.of();
 	private static final List<Identifier> registeredTextures = new ArrayList<>();
 	private static int generation;
@@ -196,15 +196,6 @@ public final class CharacterLibrary {
 
 	public static @Nullable PlayerCharacter get(@Nullable String id) {
 		return id == null ? null : byId.get(id);
-	}
-
-	/** A character by the name shown in menus (or else its id), upper or lower case. */
-	public static @Nullable PlayerCharacter byName(@Nullable String name) {
-		if (name == null) {
-			return null;
-		}
-		PlayerCharacter character = byName.get(name.strip().toLowerCase(Locale.ROOT));
-		return character != null ? character : byId.get(name.strip());
 	}
 
 	/** The same player always gets the same character, as long as the set of characters doesn't change. */
@@ -250,14 +241,9 @@ public final class CharacterLibrary {
 
 		loaded.sort(Comparator.comparing(c -> c.displayName().toLowerCase(Locale.ROOT)));
 		Map<String, PlayerCharacter> index = new HashMap<>();
-		Map<String, PlayerCharacter> names = new HashMap<>();
-		loaded.forEach(c -> {
-			index.put(c.id(), c);
-			names.putIfAbsent(c.displayName().toLowerCase(Locale.ROOT), c);
-		});
+		loaded.forEach(c -> index.put(c.id(), c));
 		characters = List.copyOf(loaded);
 		byId = Map.copyOf(index);
-		byName = Map.copyOf(names);
 		problems = List.copyOf(issues);
 		PlayerCharactersClient.LOGGER.info("Loaded {} character(s) from {}", loaded.size(), FOLDER);
 	}

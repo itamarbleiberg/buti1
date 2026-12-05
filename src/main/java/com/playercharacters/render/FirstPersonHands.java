@@ -6,6 +6,7 @@ import com.playercharacters.character.CharacterModel;
 import com.playercharacters.character.CharacterModel.Bone;
 import com.playercharacters.character.CharacterModel.Part;
 import com.playercharacters.character.PlayerCharacter;
+import com.playercharacters.config.CharacterSettings;
 import com.playercharacters.emote.HandShape;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.player.PlayerModel;
@@ -162,7 +163,7 @@ public final class FirstPersonHands {
 		poseStack.pushPose();
 		poseStack.translate(0.27F, -0.95F + 0.7F * raise, -0.5F - 0.17F * raise - jab);
 		CharacterModel model = modelOf(player);
-		boolean ownFingers = model != null && model.extras().fingerGesture();
+		boolean ownFingers = model != null && model.extras().firstPerson().middleFinger() == null && model.extras().fingerGesture();
 		poseStack.mulPose(ownFingers ? GESTURE_TO_VIEW : ARM_TO_VIEW);
 
 		if (ownFingers) {
@@ -213,6 +214,7 @@ public final class FirstPersonHands {
 			return null;
 		}
 		PlayerCharacter character = CharacterResolver.characterFor(player.getUUID());
-		return character == null ? null : character.model();
+		CharacterModel full = character == null ? null : character.model();
+		return full == null ? null : full.forFirstPerson(CharacterSettings.get().modelGraphics());
 	}
 }

@@ -42,6 +42,11 @@ public abstract class AvatarRendererMixin {
 			UUID id = player.getUUID();
 			PlayerCharacter character = CharacterResolver.characterFor(id);
 			characterState.playercharacters$setCharacter(character);
+			// A GUI preview fills a fixed rectangle regardless of the world camera's position. Small pictures can
+			// still request a cheaper mesh by setting a distance after extraction.
+			if (character != null && character.isModel() && CharacterResolver.isPreview(id)) {
+				state.distanceToCameraSq = 0.0;
+			}
 			EmotePose emote = EmotePlayer.pose(id, partialTick);
 			characterState.playercharacters$setEmote(emote);
 			// The emote wheel's pictures show only the emote: no talking, no blinking.

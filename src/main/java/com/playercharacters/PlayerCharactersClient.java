@@ -15,7 +15,6 @@ import com.playercharacters.emote.EmotePlayer;
 import com.playercharacters.gui.CharacterMenuScreen;
 import com.playercharacters.gui.EmoteIconRenderer;
 import com.playercharacters.gui.EmoteWheelScreen;
-import com.playercharacters.share.CharacterSharing;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -76,17 +75,10 @@ public final class PlayerCharactersClient implements ClientModInitializer {
 		// The emote wheel's pictures of your character doing each emote.
 		SpecialGuiElementRegistry.register(context -> new EmoteIconRenderer(context.vertexConsumers(), context.client().getEntityRenderDispatcher()));
 
-		// Whispers between players with the mod ("[Player Characters] ...") are hidden from chat.
-		ClientReceiveMessageEvents.ALLOW_CHAT.register((message, signedMessage, sender, params, receptionTimestamp) ->
-			CharacterSharing.allowChat(sender == null ? null : sender.id(), signedMessage != null ? signedMessage.signedContent() : message.getString()));
-		ClientReceiveMessageEvents.ALLOW_GAME.register((message, overlay) -> overlay || CharacterSharing.allowSystemMessage(message.getString()));
 		// Typing "fart", "fuck you" or "fuck off" in chat does those emotes; "/me waves" and the like do the others.
 		ClientReceiveMessageEvents.CHAT.register((message, signedMessage, sender, params, receptionTimestamp) -> {
 			if (sender != null) {
 				String text = signedMessage != null ? signedMessage.signedContent() : message.getString();
-				if (CharacterSharing.onChat(sender.id(), sender.name(), text, params)) {
-					return; // "* Steve is playing as Black Wolf"
-				}
 				if (EmoteChat.onChat(sender.id(), text)) {
 					return; // "/me waves" and the like, sent by the emote wheel
 				}
@@ -164,7 +156,6 @@ public final class PlayerCharactersClient implements ClientModInitializer {
 		EmotePlayer.tick(client);
 		CigaretteSmoke.tick(client);
 		CharacterParticles.tick(client);
-		CharacterSharing.tick(client);
 		EmoteMusic.tick();
 	}
 }

@@ -29,7 +29,7 @@ public class CharacterModels {
 		Path previews = args.length > 1 ? Path.of(args[1]) : null;
 		String only = args.length > 2 ? args[2] : null;
 		for (Design design : List.of(new Alien(), new Robot(), new Frog(), new Burger(), new Penguin(), new SpongeBob(), new SkinnyAlien(), new SixSeven(),
-			new WhiteQueen(), new BlackWolf())) {
+			new WhiteQueen(), new BlackWolf(), new SkibidiToilet())) {
 			if (only != null && !only.equalsIgnoreCase(design.name())) {
 				continue;
 			}
@@ -4536,6 +4536,400 @@ public class CharacterModels {
 				return rgb(0.02, 0.06, 0.09);
 			}
 			return material == GLOW_CORE ? rgb(0.82, 1.0, 1.0) : rgb(0.3, 0.86, 1.0);
+		}
+	}
+
+	// ================================================================== Skibidi Toilet
+
+	/**
+	 * Silhouette reference: the normal figure in the official Series One gallery, photo DSC9377copy.png:
+	 * https://skibiditoilet.shop/products/skibidi-toilet-mystery-collector-figure-series-one
+	 * https://skibiditoilet.shop/cdn/shop/files/DSC9377copy.png?v=1727908268
+	 * Original surfaces and vertex paint; the photo is not a texture. The fixture stays put when the head turns.
+	 */
+	static final class SkibidiToilet extends Design {
+		static final V UP = v(0, 1, 0), X = v(1, 0, 0), FRONT = v(0, 0, 1);
+		static final V HEAD = v(0, 1.389, 0.084), HINGE = v(0, 1.537, 0.077);
+		static final V EYE = v(0.106, 1.704, 0.233), EYE_R = v(0.067, 0.047, 0.049);
+		static final double SMILE_W = 0.197, SMILE_H = 0.051;
+		static final int CHINA = 0, SEAT = 1, WATER = 2, STEEL = 3, BRASS = 4, RUBBER = 5, THROAT = 6, FACE = 7,
+			SKIN = 8, LIP = 9, TONGUE = 10, TOOTH = 11, HAIR = 12, BROW = 13, WHITE = 14, IRIS = 15, PUPIL = 16, CREASE = 17;
+
+		@Override String name() { return "Skibidi Toilet"; }
+		@Override double height() { return 2.015; }
+		@Override double bounce() { return 0.022; }
+		@Override double headTurn() { return 0.80; }
+		@Override V iconTarget() { return v(0, 1.03, -0.02); }
+		@Override V iconEye() { return v(-1.46, 2.00, 2.66); }
+		@Override double iconFov() { return 0.83; }
+
+		static V shoulder(int s) { return v(s * 0.421, 0.868, -0.393); }
+		static V elbowJoint(int s) { return v(s * 0.468, 0.616, -0.188); }
+		static V wrist(int s) { return v(s * 0.468, 0.431, 0.031); }
+		static V hand(int s) { return v(s * 0.446, 0.353, 0.082); }
+
+		@Override
+		Rig rig() {
+			return new Rig(25, HEAD, HINGE, v(0, 0.55, -0.06), shoulder(-1), hand(-1), shoulder(1), hand(1),
+				v(-0.12, 0.27, -0.08), v(0.12, 0.27, -0.08), v(0, 0.40, -0.49));
+		}
+
+		/** Sweep elliptical sections {height, x radius, z radius, z center}. Returning down the inside makes a hollow vessel. */
+		static void profile(Mesh m, double[][] rows, int sides, boolean loop, int mat) {
+			int count = rows.length, start = m.pos.size();
+			for (int i = 0; i < count; i++) {
+				double[] row = rows[i];
+				double[] prev = rows[i == 0 ? (loop ? count - 1 : 0) : i - 1];
+				double[] next = rows[i == count - 1 ? (loop ? 0 : i) : i + 1];
+				for (int j = 0; j < sides; j++) {
+					double a = j * (2 * Math.PI / sides), x = Math.cos(a), z = Math.sin(a);
+					V tangent = v((next[1] - prev[1]) * x, next[0] - prev[0], next[3] - prev[3] + (next[2] - prev[2]) * z);
+					m.add(v(row[1] * x, row[0], row[3] + row[2] * z), tangent.cross(v(-row[1] * z, 0, row[2] * x)).norm(), mat, 0);
+				}
+			}
+			for (int i = 0; i < (loop ? count : count - 1); i++) {
+				int a = start + i * sides, b = start + (i + 1) % count * sides;
+				for (int j = 0; j < sides; j++) {
+					int k = (j + 1) % sides;
+					m.quad(a + j, a + k, b + k, b + j);
+				}
+			}
+			if (!loop) {
+				for (int i : new int[] {0, count - 1}) {
+					V n = i == 0 ? UP.mul(-1) : UP;
+					int c = m.add(v(0, rows[i][0], rows[i][3]), n, mat, 0);
+					for (int j = 0; j < sides; j++) m.add(m.pos.get(start + i * sides + j), n, mat, 0);
+					for (int j = 0; j < sides; j++) m.quad(c + 1 + j, c + 1 + (j + 1) % sides, c, c);
+				}
+			}
+		}
+
+		static Mesh fixture() {
+			Mesh m = new Mesh();
+			// Flared, flat foot -> narrow pedestal -> bulging pan -> rolled lip -> sloping inner basin.
+			profile(m, new double[][] {{0,.227,.316,-.074},{.015,.245,.336,-.074},{.049,.244,.338,-.074},{.069,.227,.322,-.075},
+				{.125,.201,.297,-.084},{.221,.165,.258,-.089},{.291,.151,.232,-.059},{.340,.169,.244,-.010},
+				{.386,.223,.309,.047},{.449,.309,.406,.077},{.525,.373,.476,.09},{.612,.407,.510,.095},
+				{.693,.418,.522,.095},{.716,.425,.529,.095},{.738,.422,.525,.095},{.748,.402,.503,.097},
+				{.742,.357,.452,.10},{.708,.339,.424,.10},{.648,.307,.384,.094},{.581,.266,.332,.082},
+				{.523,.201,.260,.064},{.488,.142,.188,.050},{.477,.092,.119,.044}}, 48, false, CHINA);
+			// The wide seat is an annulus, not a white disk; the water line is deep below it.
+			profile(m, new double[][] {{.751,.402,.505,.097},{.761,.421,.526,.097},{.784,.422,.529,.097},{.797,.410,.516,.097},
+				{.807,.374,.473,.100},{.807,.321,.411,.103},{.797,.294,.375,.105},{.781,.288,.367,.105},
+				{.759,.296,.381,.103},{.751,.327,.418,.102}}, 48, true, SEAT);
+			addEllipsoid(m, v(0,.504,.056), v(.186,.010,.236), WATER);
+			// Glazed return at the back carries the cistern; no humanoid legs under the toilet.
+			profile(m, new double[][] {{.120,.136,.125,-.201},{.22,.133,.121,-.252},{.34,.118,.126,-.321},
+				{.47,.130,.141,-.356},{.62,.155,.150,-.393},{.735,.187,.154,-.424}}, 28, false, CHINA);
+			Sdf tank = p -> roundBox(p.withX(p.x / (.90 + .10 * smoothstep(.71,1.27,p.y))), v(0,.993,-.504), v(.464,.278,.128), .047);
+			m.append(surfaceNets(tank, v(-.51,.67,-.68), v(.51,1.32,-.34), .029), CHINA);
+			addBevelBox(m, v(0,1.271,-.504), X, UP, FRONT, v(.468,.012,.130), .008, STEEL, STEEL);
+			addBevelBox(m, v(0,1.306,-.504), X, UP, FRONT, v(.485,.036,.143), .022, CHINA, CHINA);
+			V hub = v(-.370,1.209,-.381);
+			addCylinder(m, hub, FRONT, .033, .027, 18, STEEL);
+			addTube(m, path(hub.add(v(0,0,.027)), v(-.399,1.202,-.344), v(-.443,1.192,-.339)), radii(.013,.010,.015), 10, false, STEEL, STEEL);
+			// Standing lid, pitched away from the throat. Its recessed face and two seat stops are visible from above.
+			Mesh lid = new Mesh();
+			profile(lid, new double[][] {{-.020,.302,.321,0},{-.015,.324,.344,0},{.003,.333,.351,0},
+				{.015,.326,.347,0},{.024,.307,.327,0},{.022,.286,.304,0},{.013,.269,.288,0}}, 40, false, SEAT);
+			double pitch = Math.toRadians(85);
+			for (int i = 0; i < lid.pos.size(); i++) {
+				lid.pos.set(i, rotX(lid.pos.get(i), pitch).add(v(0,1.135,-.310)));
+				lid.nrm.set(i, rotX(lid.nrm.get(i), pitch));
+			}
+			m.append(lid, SEAT);
+			for (int s : new int[] {-1, 1}) {
+				addEllipsoid(m, v(s*.225,1.08,-.289), v(.021,.030,.012), CHINA);
+				addCylinder(m, v(s*.109,.794,-.282), X.mul(s), .026, .077, 14, STEEL);
+				addEllipsoid(m, v(s*.213,.060,-.11), v(.018,.017,.020), SEAT);
+			}
+			// The neck remains seated even in a deep nod: its rounded end overlaps the head's look pivot.
+			m.append(surfaceNets(SkibidiToilet::throat, v(-.16, .46, -.15), v(.16, 1.51, .222), .019), THROAT);
+			return m;
+		}
+
+		static double throat(V p) {
+			V base = v(0, .516, .042), bend = v(0, .891, -.009), rise = v(0, 1.101, .023), top = v(0, 1.36, .081);
+			double d = smin(roundCone(p, base, bend, .127, .101), roundCone(p, bend, rise, .101, .094), .010);
+			d = smin(d, roundCone(p, rise, top, .094, .108), .012);
+			V side = p.withX(Math.abs(p.x));
+			d = smin(d, roundCone(side, v(.026, 1.01, .084), v(.084, 1.329, .136), .010, .016), .017);
+			d = smin(d, ellipsoid(p, v(0, 1.174, .129), v(.029, .039, .021)), .018);
+			return Math.max(.488 - p.y, d);
+		}
+
+		static double face(V p) {
+			double d = ellipsoid(p, v(0,1.706,.063), v(.245,.283,.195));
+			d = smin(d, ellipsoid(p, v(0,1.581,.120), v(.236,.232,.170)), .046);
+			d = smin(d, ellipsoid(p, v(0,1.418,.148), v(.161,.108,.136)), .039);
+			V q = p.withX(Math.abs(p.x));
+			d = smin(d, ellipsoid(q, v(.165,1.601,.192), v(.082,.074,.073)), .035); // smiling cheekbones
+			d = smin(d, roundCone(p, v(0,1.731,.237), v(0,1.613,.332), .031,.038), .027);
+			d = smin(d, ellipsoid(p, v(0,1.610,.333), v(.048,.037,.045)), .015);
+			return smin(d, ellipsoid(q, v(.038,1.600,.308), v(.030,.022,.032)), .017); // wings of the nose
+		}
+
+		static double smileY(double x) { return 1.505 + .056 * sq(clamp(x / SMILE_W, -1.1, 1.1)); }
+		static double grinZ(double x) { return .285 - .078 * sq(x / SMILE_W); }
+		static double cavity(V p) {
+			double aperture = (Math.hypot(p.x / SMILE_W, (p.y - smileY(p.x)) / SMILE_H) - 1) * SMILE_H;
+			return smax(aperture, grinZ(p.x) - .099 - p.z, .013);
+		}
+		static double mandible(V p) {
+			return smax(p.y - smileY(p.x) - .17 * (grinZ(p.x) - p.z), .051 - p.z, .021);
+		}
+
+		/** Both tooth rows wrap around the muzzle. The lower row, lip, floor of the mouth and tongue move with the chin. */
+		static void addGrin(Mesh m, boolean upper) {
+			List<V> lip = new ArrayList<>();
+			double[] radius = new double[15];
+			int sign = upper ? 1 : -1;
+			for (int i = 0; i < radius.length; i++) {
+				double a = Math.toRadians(-86 + 172.0 * i / (radius.length - 1)), x = SMILE_W * Math.sin(a);
+				double y = smileY(x) + sign * SMILE_H * Math.cos(a);
+				V skin = hitSurface(SkibidiToilet::face, v(x,y,.48), FRONT.mul(-1), .45);
+				lip.add(skin.add(v(0,0,.001)));
+				radius[i] = .0045 + (upper ? .005 : .008) * Math.cos(a);
+			}
+			addTube(m, lip, radius, 8, false, LIP, LIP);
+			// Warp the crowns onto the same smile arc as the lips, so the side teeth don't form a staircase.
+			int count = 8;
+			for (int i = 0; i < count; i++) {
+				double x = 0.186 * (2 * (i + 0.5) / count - 1), half = upper ? 0.026 : 0.019;
+				Mesh crown = new Mesh();
+				addBevelBox(crown, v(x, 0, 0), X, UP, FRONT, v(0.186 / count - 0.0006, half, 0.016), 0.004, TOOTH, TOOTH);
+				for (int j = 0; j < crown.pos.size(); j++) {
+					V p = crown.pos.get(j), n = crown.nrm.get(j);
+					double k = Math.sqrt(1 - sq(p.x / SMILE_W));
+					double y = smileY(p.x) + (sign * (SMILE_H - half + 0.002) + p.y) * k;
+					double slopeY = (0.112 - (sign * (SMILE_H - half + 0.002) + p.y) / k) * p.x / sq(SMILE_W);
+					double slopeZ = -0.156 * p.x / sq(SMILE_W);
+					crown.pos.set(j, v(p.x, y, grinZ(p.x) - (upper ? 0.018 : 0.026) + p.z));
+					crown.nrm.set(j, v(n.x - slopeY * n.y / k - slopeZ * n.z, n.y / k, n.z).norm());
+				}
+				m.append(crown, TOOTH);
+			}
+			if (!upper) addEllipsoid(m, v(0, 1.464, .218), v(.117, .018, .050), TONGUE);
+		}
+
+		static double hair(V p) {
+			double a = Math.atan2(p.x, p.z - .059), front = smoothstep(-.26, .86, Math.cos(a));
+			double hairline = 1.618 + .258 * front - .027 * Math.exp(-sq((p.x + .047) / .078)) * front
+				- .051 * Math.exp(-sq((Math.abs(a) - 1.42) / .19)) + .012 * Math.sin(3*a + .6) * front;
+			double wave = Math.sin(17*a + 27*(p.y-1.7)) * .0024 * smoothstep(2.00, 1.89, p.y);
+			double cap = ellipsoid(p, v(-.003, 1.716, .059), v(.259, .297, .213)) + wave;
+			return smax(cap, hairline - p.y, .010);
+		}
+
+		/** Front of an almond-shaped eye, canted around the face and tucked into the socket at its outer edge. */
+		static V eyePoint(int s, double u, double w, double lift) {
+			double d = Math.sqrt(Math.max(0, 1 - u*u - w*w));
+			return EYE.withX(s * EYE.x).add(v(EYE_R.x*u, EYE_R.y*w + .004*s*u,
+				EYE_R.z*d - .031*s*u - .014*smoothstep(.86, 1, Math.hypot(u,w)) + lift));
+		}
+
+		static int eyeVertex(Mesh m, int s, double u, double w, double lift, int mat) {
+			double dz = Math.sqrt(Math.max(0, 1 - u*u - w*w)) / EYE_R.z;
+			return m.add(eyePoint(s, u, w, lift), v(u/EYE_R.x + .46*s*dz, w/EYE_R.y, dz).norm(), mat, 0);
+		}
+
+		static void lid(Mesh m, int s, boolean blink, boolean mad) {
+			int base = m.pos.size(), steps = 20, rows = 7;
+			for (int i = 0; i <= rows; i++) {
+				for (int j = 0; j <= steps; j++) {
+					double u = Math.sin(Math.PI * (j / (double) steps - .5)), h = Math.sqrt(Math.max(0, 1 - u*u));
+					double edge = blink ? -h : mad ? clamp(.08 + .65*s*u, -h, h) : .78*h;
+					double w = lerp(edge, h, i / (double) rows);
+					eyeVertex(m, s, u, w, blink ? .028 : mad ? .021 : .004, SKIN);
+				}
+			}
+			// An angled lid pinches shut at one end. Emit a triangle there, and no face where both edges collapse.
+			for (int i = 0; i < rows; i++) {
+				for (int j = 0; j < steps; j++) {
+					int a = base + i*(steps + 1) + j, b = a + 1, d = a + steps + 1, c = d + 1;
+					if (m.pos.get(a).equals(m.pos.get(d))) {
+						if (!m.pos.get(b).equals(m.pos.get(c))) m.quad(a, b, c, c);
+					} else if (m.pos.get(b).equals(m.pos.get(c))) {
+						m.quad(a, b, d, d);
+					} else {
+						m.quad(a, b, c, d);
+					}
+				}
+			}
+		}
+
+		static void addEyes(Mesh head, Mesh calm, Mesh mad, Mesh blink, int s) {
+			double[][] rings = {{0,0},{.49,.55},{.75,.80},{.93,.95},{1,1}};
+			int[] bands = {WHITE, WHITE, WHITE, SKIN};
+			int sides = 24;
+			for (int i = 0; i < bands.length; i++) {
+				int base = head.pos.size();
+				for (int j = 0; j < sides; j++) {
+					double phi = 2 * Math.PI * j / sides;
+					for (int r = i; r <= i+1; r++) eyeVertex(head, s, rings[r][0]*Math.cos(phi), rings[r][1]*Math.sin(phi), 0, bands[i]);
+				}
+				for (int j = 0; j < sides; j++) {
+					int a = base + 2*j, b = base + 2*((j+1) % sides);
+					head.quad(a, a+1, b+1, i == 0 ? b+1 : b);
+				}
+			}
+			// Solid, inset glass buttons have their own thickness. Low can simplify the white without erasing the gaze.
+			V gaze = v(.26*s, .04, 1).norm();
+			V iris = eyePoint(s, -.075*s, .036, .001);
+			addOrientedEllipsoid(head, iris, gaze, 0, v(.026, .009, .025), IRIS);
+			addOrientedEllipsoid(head, iris.add(gaze.mul(.007)), gaze, 0, v(.016, .006, .016), PUPIL);
+			addEllipsoid(head, iris.add(gaze.mul(.011)).add(v(-.005,.006,.002)), v(.004,.004,.003), WHITE);
+			lid(head, s, false, false);
+			lid(mad, s, false, true);
+			lid(blink, s, true, false);
+			List<V> fold = new ArrayList<>();
+			for (int i = -2; i <= 2; i++) {
+				double u = i * .42;
+				fold.add(eyePoint(s, u, -.12 + .20*u*u, .029));
+			}
+			addTube(blink, fold, radii(.0018,.0028,.003,.0028,.0018), 6, false, CREASE, CREASE);
+			addSurfaceBrow(calm, SkibidiToilet::face, new double[][] {{s*.030,1.761},{s*.080,1.779},{s*.128,1.784},{s*.177,1.764},{s*.192,1.754}},
+				.46, .016, .008, .004, BROW);
+			addTube(mad, path(v(s*.028,1.719,.267),v(s*.079,1.742,.271),v(s*.132,1.758,.253),v(s*.184,1.762,.207)),
+				radii(.013,.017,.014,.006), 8, false, BROW, BROW);
+		}
+
+		static void addHead(Map<String,Mesh> parts) {
+			Sdf upper = p -> smax(smax(face(p), -mandible(p), .005), -cavity(p), .004);
+			Sdf lower = p -> smax(smax(face(p), mandible(p), .005), -cavity(p), .004);
+			Mesh head = new Mesh(), jaw = new Mesh(), calm = new Mesh(), mad = new Mesh(), blink = new Mesh();
+			head.append(surfaceNormals(surfaceNets(upper, v(-.275,1.28,-.16), v(.275,2.02,.405), .014), SkibidiToilet::face,.003), FACE);
+			jaw.append(surfaceNormals(surfaceNets(lower, v(-.255,1.28,.020), v(.255,1.625,.355), .012), SkibidiToilet::face,.003), FACE);
+			head.append(surfaceNets(SkibidiToilet::hair, v(-.29,1.55,-.173), v(.29,2.040,.30), .016), HAIR);
+			for (int s : new int[] {-1,1}) {
+				addEyes(head, calm, mad, blink, s);
+				addEllipsoid(head, v(s*.237,1.637,.051), v(.048,.078,.041), SKIN);
+				addEllipsoid(head, v(s*.269,1.641,.061), v(.017,.044,.023), LIP); // inner ear
+				addTube(head, path(v(s*.275,1.614,.075),v(s*.279,1.647,.075),v(s*.269,1.663,.063)), radii(.006,.007,.004), 7, false, SKIN, SKIN);
+				addEllipsoid(head, v(s*.038,1.591,.334), v(.012,.006,.007), CREASE);
+				// Swept moustache follows the cheeks above the upper lip; it doesn't stretch across the moving jaw.
+				addSurfaceBrow(head, SkibidiToilet::face, new double[][] {{s*.011,1.571},{s*.044,1.569},{s*.089,1.573},
+					{s*.130,1.581},{s*.161,1.585},{s*.183,1.579}}, .46, .0125, .005, .002, HAIR);
+			}
+			addGrin(head,true);
+			addGrin(jaw,false);
+			parts.put("head", finish(head, SkibidiToilet::color));
+			parts.put("jaw", finish(jaw, SkibidiToilet::color));
+			parts.put("calm_head", finish(calm, SkibidiToilet::color));
+			parts.put("mad_head", finish(mad, SkibidiToilet::color));
+			parts.put("blink_head", finish(blink, SkibidiToilet::color));
+		}
+
+		/** The two beveled hex ends meet at their open backs: no hole looking down the supply line in first person. */
+		static void unionNut(Mesh m, V mid, V axis, double radius, double length) {
+			addCylinder(m, mid, axis, radius, length / 2, 6, BRASS);
+			addCylinder(m, mid, axis.mul(-1), radius, length / 2, 6, BRASS);
+		}
+
+		/** Supply lines with union nuts instead of upper arms, and four independently curling padded grippers. */
+		void plumbingArm(Map<String,Mesh> parts, int s, boolean fp) {
+			String side = (s < 0 ? "right_" : "left_"), prefix = (fp ? "fp_" : "") + side;
+			V sh = shoulder(s), el = elbowJoint(s), wr = wrist(s), palm = v(s*.468,.376,.063);
+			V fore = wr.sub(el), axis = fore.norm();
+			Mesh arm = new Mesh();
+			int seg = fp ? 16 : 10;
+			addSphere(arm, sh, .049, STEEL);
+			addTube(arm, path(sh, v(s*.466,.808,-.330), v(s*.467,.715,-.266), el), radii(.036,.033,.030,.034), seg, false, STEEL, STEEL);
+			unionNut(arm, el.sub(axis.mul(.006)), axis, .042, .057);
+			addTube(arm, path(el, el.add(fore.mul(.30)), wr), radii(.031,.027,.026), seg, false, STEEL, STEEL);
+			for (int j = 0; j < (fp ? 7 : 3); j++) {
+				double t = .13 + j * (fp ? .039 : .118);
+				addTorus(arm, el.add(fore.mul(t)), axis, .028, .0038, seg, 6, RUBBER);
+			}
+			unionNut(arm, wr.sub(axis.mul(.005)), axis, .037, .052);
+			addTube(arm, path(wr,palm), radii(.023,.031), seg, false, RUBBER, RUBBER);
+			addEllipsoid(arm, palm, v(.037,.055,.061), STEEL);
+			addEllipsoid(arm, palm.add(v(-s*.028,0,0)), v(.012,.041,.050), RUBBER);
+			if (fp) addCylinder(arm, palm.add(v(s*.031,0,0)), X.mul(s), .016, .008, 8, BRASS);
+			parts.put(prefix + "arm", finish(arm, SkibidiToilet::color));
+			if (!fp) elbow(s, el, wr);
+			String[] roles = {"little", "middle", "index", "thumb"};
+			for (int i = 0; i < roles.length; i++) {
+				boolean thumb = i == 3;
+				V base = thumb ? palm.add(v(-s*.023,.006,.037)) : palm.add(v(0,-.032,(i-1)*.034));
+				V tip = base.add(thumb ? v(-s*.057,-.060,.055) : v(-s*.016, i == 1 ? -.121 : i == 2 ? -.105 : -.090, .010));
+				V length = tip.sub(base), curl = thumb ? v(-s*.35,0,-1) : X.mul(-s);
+				double[] joints = thumb ? new double[] {0,.49} : new double[] {0,.44,.74};
+				Mesh finger = new Mesh();
+				for (int j = 0; j < joints.length; j++) {
+					V a = base.add(length.mul(joints[j])), b = base.add(length.mul(j+1 < joints.length ? joints[j+1] : 1));
+					addTube(finger, path(a,b), radii(.014-.0017*j,.013-.0017*j), seg, false, STEEL, STEEL);
+					addSphere(finger, a, .016-.0017*j, RUBBER);
+					if (fp) addCylinder(finger, a.add(v(s*.013,0,0)), X.mul(s), .0055, .004, 8, BRASS);
+				}
+				addEllipsoid(finger, tip, v(.012,.015,.013), RUBBER);
+				finish(finger, SkibidiToilet::color);
+				if (fp) {
+					parts.put(prefix + roles[i], finger);
+				} else {
+					double[] angles = thumb ? new double[] {43, 58} : new double[] {70, 86, 57};
+					addFinger(parts, prefix + roles[i], finger, new FingerSpec(base, tip, curl, true, joints, angles));
+				}
+			}
+		}
+
+		static double[] color(V p, V n, int mat, double extra) {
+			double sky = clamp01(.52 + .48*n.y);
+			switch (mat) {
+				case CHINA, SEAT: {
+					double well = mat == CHINA && p.y >= .475 && n.y > 0 && Math.hypot(p.x/.38,(p.z-.09)/.48) < 1 ? smoothstep(.75,.51,p.y) : 0;
+					double shine = .06*Math.pow(Math.max(0,n.dot(v(-.52,.51,.68))), 15);
+					return rgb(.91+.068*sky+shine-.41*well, .93+.051*sky+shine-.30*well, .94+.041*sky+shine-.24*well-(mat == SEAT ? .048 : 0));
+				}
+				case WATER: return rgb(.16+.07*sky,.44+.09*sky,.49+.11*sky);
+				case STEEL, BRASS: {
+					double band = .5+.5*Math.sin(6.0*(n.y+.38*n.x-.23*n.z)), k = .34+.33*sky+.27*band*band;
+					return mat == STEEL ? rgb(.85*k,.94*k,k) : rgb(k,.71*k,.38*k);
+				}
+				case RUBBER: return rgb(.103+.060*sky,.14+.062*sky,.15+.066*sky);
+				case TOOTH: return rgb(1,.944+.040*sky,.770+.091*sky);
+				case TONGUE: return rgb(.77,.285,.311);
+				case LIP: return rgb(.71+.07*sky,.343+.07*sky,.279+.07*sky);
+				case CREASE: return rgb(.27,.124,.103);
+				case WHITE: return rgb(.985,.97,.92);
+				case IRIS: return rgb(.19,.36,.32);
+				case PUPIL: return rgb(.040,.030,.025);
+				case BROW: return rgb(.18,.102,.067);
+				case HAIR: {
+					double a = Math.atan2(p.x, p.z - .059);
+					double comb = .5 + .5*Math.sin(22*a + 31*(p.y-1.63) + 2*Math.sin(1.3*a + 5*(p.y-1.63)));
+					double k = .042*comb + .047*sky + .017*noise(p.mul(64));
+					return rgb(.175+1.4*k,.088+k,.055+.69*k);
+				}
+				default: // Skin warms at the cheeks and cools at the wet base of the neck. Stubble stays on the moving chin.
+					if (mat == FACE && face(p) < -.004 && (cavity(p) < .006 || Math.abs(mandible(p)) < .007 && p.y > 1.438)) {
+						return rgb(.225, .048, .062);
+					}
+					double wet = mat == THROAT ? .20*smoothstep(.93,.59,p.y) : 0;
+					double blush = .045*Math.exp(-sq((Math.abs(p.x)-.159)/.086)-sq((p.y-1.60)/.063));
+					double grain = .015*noise(p.mul(41)) + .008*noise(p.mul(120));
+					double[] skin = rgb(.91+grain-wet,.651+grain-blush-wet,.466+grain-blush-.56*wet);
+					if (mat != FACE) return skin;
+					double x = Math.abs(p.x), front = smoothstep(.128, .192, p.z);
+					double stubble = .24 * smoothstep(1.54, 1.396, p.y);
+					double fringe = .020 + .75 * Math.max(0, p.y - 1.315);
+					double beard = smoothstep(.028, .009, Math.abs(x - fringe)) * smoothstep(1.562, 1.53, p.y);
+					beard = Math.max(beard, Math.exp(-sq(x/.086) - sq((p.y-1.346)/.031)));
+					beard = Math.max(beard, Math.exp(-sq(x/.029) - sq((p.y-1.420)/.018)));
+					return mix(skin, rgb(.215,.122,.078), front * (stubble + .76*beard));
+			}
+		}
+
+		@Override
+		Map<String,Mesh> build() {
+			Map<String,Mesh> parts = new LinkedHashMap<>();
+			parts.put("body", finish(fixture(), SkibidiToilet::color));
+			addHead(parts);
+			for (int side : new int[] {-1,1}) {
+				plumbingArm(parts, side, false);
+				plumbingArm(parts, side, true);
+			}
+			return parts;
 		}
 	}
 

@@ -215,7 +215,7 @@ public final class Emotes {
 			.head(-6, 0, 0).rightLeg(-10, 0, 3).leftLeg(4, 0, -3);
 		// Arms folded in front of the chest, each hand at the other arm.
 		EmotePose cross = new EmotePose().rightHandAt(0.8F, -0.02F, 0.3F, -0.3F, -1, 0.4F).leftHandAt(-0.8F, 0.06F, 0.36F, 0.3F, -1, 0.4F)
-			.hands(HandShape.FIST).body(-7, -8, 0).head(-7, 6, 7).leftLeg(-6, 0, 10).rightLeg(2, 0, 2);
+			.hands(HandShape.FIST).contact(1, 1).body(-7, -8, 0).head(-7, 6, 7).leftLeg(-6, 0, 10).rightLeg(2, 0, 2);
 		cross.shoulderLift = 0.6F;
 		p.copyFrom(keyframes(c, new float[] {0.0F, 1.95F, 2.25F, 2.45F, 2.75F, 2.95F, 3.3F, 3.5F, 3.85F, 4.0F},
 			steps, steps, up, slam, slam, point, point, cross, cross, steps));
@@ -258,7 +258,7 @@ public final class Emotes {
 	 */
 	private static void floss(EmotePose p, float t) {
 		float s = wave(t, 0.6F);
-		p.rightArmTo(0.9F * s, -1.0F, 0.5F * s).leftArmTo(0.9F * s, -1.0F, -0.5F * s).elbows(10).hands(HandShape.FIST);
+		p.rightArmTo(0.9F * s, -1.0F, 0.5F * s).leftArmTo(0.9F * s, -1.0F, -0.5F * s).elbows(10).hands(HandShape.FIST).pass(0.36F * s, -0.36F * s);
 		p.body(0, 6 * s, -8 * s).head(0, -4 * s, 5 * s).rightLeg(0, 0, -4 * s).leftLeg(0, 0, -4 * s);
 		p.move(-0.08F * s, 0.02F * hop(t, 0.3F), 0);
 	}
@@ -276,7 +276,7 @@ public final class Emotes {
 		steps.hands(HandShape.FIST).move(0, 0.05F * hop(t, 0.35F), 0.035F * s);
 		EmotePose goggles = new EmotePose();
 		goggles.copyFrom(steps);
-		goggles.rightHandAt(0.36F, 0.6F, 0.42F, -1, -0.35F, 0.1F).leftHandAt(-0.36F, 0.6F, 0.42F, 1, -0.35F, 0.1F).hands(HandShape.CURVED);
+		goggles.rightHandAt(0.36F, 0.6F, 0.42F, -1, -0.35F, 0.1F).leftHandAt(-0.36F, 0.6F, 0.42F, 1, -0.35F, 0.1F).hands(HandShape.CURVED).contact(1, 1);
 		goggles.rightTwist = -40;
 		goggles.leftTwist = -40;
 		goggles.head(-18, 0, 0).body(8, 0, 0);
@@ -366,7 +366,7 @@ public final class Emotes {
 	/** A hand making an L on the forehead, kicking out to the sides in turns. */
 	private static void lDance(EmotePose p, float t) {
 		float k = wave(t, 0.6F);
-		p.rightHandAt(0.4F, 0.78F, 0.32F, -1, 0.15F, 0.25F).rightHand(HandShape.L);
+		p.rightHandAt(0.4F, 0.78F, 0.32F, -1, 0.15F, 0.25F).rightHand(HandShape.L).contact(1, 0);
 		p.rightTwist = -90;
 		p.leftArm(-30 * k, 0, -10).leftElbow(35 + 25 * k).leftHand(HandShape.FIST);
 		p.rightLeg(-10, 0, 35 * Math.max(0, k)).leftLeg(-10, 0, -35 * Math.max(0, -k));
@@ -405,7 +405,7 @@ public final class Emotes {
 	private static void clap(EmotePose p, float t) {
 		float open = hop(t, 0.36F);
 		p.rightHandAt(0.5F - 0.24F * open, -0.05F, 0.55F, -1, -0.6F, 0).leftHandAt(-0.5F + 0.24F * open, -0.05F, 0.55F, 1, -0.6F, 0)
-			.hands(HandShape.OPEN);
+			.hands(HandShape.OPEN).pairedHands();
 		p.body(-3, 0, 0).head(-5, 0, 0);
 		p.jaw = 0.2F;
 	}
@@ -421,14 +421,14 @@ public final class Emotes {
 	}
 
 	private static void salute(EmotePose p, float t) {
-		p.rightHandAt(0.28F, 0.7F, 0.3F, -1, 0.1F, 0.2F).rightHand(HandShape.OPEN);
+		p.rightHandAt(0.28F, 0.7F, 0.3F, -1, 0.1F, 0.2F).rightHand(HandShape.OPEN).contact(1, 0);
 		p.rightTwist = -35;
 		p.leftArm(0, 0, -2).leftElbow(5);
 		p.head(-6, 0, 0).body(-3, 0, 0).rightLeg(0, 0, -2).leftLeg(0, 0, 2);
 	}
 
 	private static void facepalm(EmotePose p, float t) {
-		p.rightHandAt(0.48F, 0.5F, 0.46F, -0.4F, -1, 0.3F).rightHand(HandShape.OPEN);
+		p.rightHandAt(0.48F, 0.5F, 0.46F, -0.4F, -1, 0.3F).rightHand(HandShape.OPEN).contact(1, 0);
 		p.rightTwist = -30;
 		p.leftArmTo(-0.1F, -1, 0.1F).leftElbow(10);
 		p.head(28, 8 * wave(t, 0.5F), 0).body(10, 0, 0);
@@ -438,7 +438,7 @@ public final class Emotes {
 	private static void laugh(EmotePose p, float t) {
 		float shake = wave(t, 0.22F);
 		p.body(-14 + 4 * shake, 0, 0).head(-22, 0, 0);
-		p.rightHandAt(0.38F, -0.5F, 0.28F, -1, -0.2F, -0.2F).leftHandAt(-0.38F, -0.5F, 0.28F, 1, -0.2F, -0.2F).hands(HandShape.CURVED);
+		p.rightHandAt(0.38F, -0.5F, 0.28F, -1, -0.2F, -0.2F).leftHandAt(-0.38F, -0.5F, 0.28F, 1, -0.2F, -0.2F).hands(HandShape.CURVED).contact(1, 1);
 		p.shoulderLift = 0.6F * shake;
 		p.jaw = 0.55F + 0.45F * shake;
 	}
@@ -446,7 +446,7 @@ public final class Emotes {
 	/** Rubbing the eyes with both fists, sobbing. */
 	private static void cry(EmotePose p, float t) {
 		float rub = wave(t, 0.3F);
-		p.rightHandAt(0.4F + 0.03F * rub, 0.6F, 0.42F, -0.6F, -1, 0.2F).leftHandAt(-0.4F + 0.03F * rub, 0.6F, 0.42F, 0.6F, -1, 0.2F).hands(HandShape.FIST);
+		p.rightHandAt(0.4F + 0.03F * rub, 0.6F, 0.42F, -0.6F, -1, 0.2F).leftHandAt(-0.4F + 0.03F * rub, 0.6F, 0.42F, 0.6F, -1, 0.2F).hands(HandShape.FIST).contact(1, 1);
 		p.head(28, 4 * wave(t, 0.6F), 0).body(14, 0, 0);
 		p.shoulderLift = 0.7F * Math.max(0, wave(t, 0.3F));
 	}
@@ -462,7 +462,7 @@ public final class Emotes {
 		float b = ramp(t, 0.2F, 0.7F) * (1 - ramp(t, 1.9F, 2.4F));
 		EmotePose bowed = new EmotePose().body(55, 0, 0).head(10, 0, 0);
 		bowed.rightHandAt(0.5F, -0.12F, 0.26F, -1, -0.6F, 0.2F).rightHand(HandShape.OPEN);
-		bowed.leftHandAt(-0.42F, -0.78F, -0.28F, 1, -0.4F, -0.4F).leftHand(HandShape.RELAXED);
+		bowed.leftHandAt(-0.42F, -0.78F, -0.28F, 1, -0.4F, -0.4F).leftHand(HandShape.RELAXED).contact(1, -1);
 		p.mix(bowed, b);
 	}
 
@@ -479,7 +479,7 @@ public final class Emotes {
 	/** A hand on the chin, the other arm across the belly holding up its elbow, looking up as if wondering. */
 	private static void think(EmotePose p, float t) {
 		p.rightHandAt(0.46F, 0.3F, 0.42F, -0.2F, -1, 0.2F).rightHand(HandShape.CURVED);
-		p.leftHandAt(-0.52F, -0.32F, 0.3F, 0.6F, -0.8F, 0.2F).leftHand(HandShape.RELAXED);
+		p.leftHandAt(-0.52F, -0.32F, 0.3F, 0.6F, -0.8F, 0.2F).leftHand(HandShape.RELAXED).contact(1, 0);
 		p.head(-12, 14, -10).body(0, 8, 0);
 		p.shoulderLift = 0.4F * Math.max(0, wave(t, 0.8F));
 	}
@@ -531,13 +531,13 @@ public final class Emotes {
 		float sit = ramp(t, 0.0F, 0.5F);
 		p.hipDrop = sit;
 		p.rightLeg(-88 * sit, 6 * sit, 0).leftLeg(-88 * sit, -6 * sit, 0);
-		p.rightArmTo(-0.2F * sit, -1, -0.75F * sit).leftArmTo(0.2F * sit, -1, -0.75F * sit).elbows(8 * sit).hands(HandShape.OPEN);
+		p.rightArmTo(-0.2F * sit, -1, -0.75F * sit).leftArmTo(0.2F * sit, -1, -0.75F * sit).elbows(8 * sit).hands(HandShape.OPEN).pass(-0.45F * sit, -0.45F * sit);
 		p.body(-12 * sit, 0, 0).head(-5, 25 * wave(t, 6.0F) * sit, 0);
 	}
 
 	/** Both hands in front of the chest, fingers curved into the shape of a heart. */
 	private static void heart(EmotePose p, float t) {
-		p.rightHandAt(0.46F, 0.02F, 0.55F, -1, -0.6F, 0).leftHandAt(-0.46F, 0.02F, 0.55F, 1, -0.6F, 0).hands(HandShape.CURVED);
+		p.rightHandAt(0.46F, 0.02F, 0.55F, -1, -0.6F, 0).leftHandAt(-0.46F, 0.02F, 0.55F, 1, -0.6F, 0).hands(HandShape.CURVED).pairedHands();
 		p.rightTwist = -60;
 		p.leftTwist = -60;
 		p.head(-12, 0, 8 * wave(t, 1.5F)).body(-4, 0, 4 * wave(t, 1.5F));
@@ -553,7 +553,7 @@ public final class Emotes {
 	private static void kiss(EmotePose p, float t) {
 		float k = ramp(t, 0.15F, 0.5F);
 		float out = ramp(t, 0.8F, 1.1F);
-		EmotePose mouth = new EmotePose().rightHandAt(0.48F, 0.4F, 0.42F, -0.5F, -1, 0.3F).rightHand(HandShape.CURVED);
+		EmotePose mouth = new EmotePose().rightHandAt(0.48F, 0.4F, 0.42F, -0.5F, -1, 0.3F).rightHand(HandShape.CURVED).contact(1, 0);
 		mouth.rightTwist = -40;
 		mouth.leftArm(0, 0, -3).head(2, 0, 12);
 		mouth.jaw = 0.2F;

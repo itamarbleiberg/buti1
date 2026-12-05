@@ -4,8 +4,8 @@ import com.playercharacters.CharacterResolver;
 import com.playercharacters.character.CharacterLibrary;
 import com.playercharacters.character.PlayerCharacter;
 import com.playercharacters.config.CharacterSettings;
+import com.playercharacters.config.ModelGraphics;
 import com.playercharacters.emote.EmoteMusic;
-import com.playercharacters.share.CharacterSharing;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -116,12 +116,14 @@ public final class CharacterMenuScreen extends Screen {
 		LinearLayout shareRow = footer.addChild(LinearLayout.horizontal().spacing(8));
 		shareRow.addChild(CycleButton.onOffBuilder(this.settings.shareEmotes())
 			.withTooltip(value -> Tooltip.create(Component.translatable("playercharacters.menu.share_emotes.tooltip")))
-			.create(0, 0, 180, 20, Component.translatable("playercharacters.menu.share_emotes"),
+			.create(0, 0, 148, 20, Component.translatable("playercharacters.menu.share_emotes"),
 				(button, value) -> this.settings.setShareEmotes(value)));
-		shareRow.addChild(CycleButton.onOffBuilder(this.settings.othersPicks())
-			.withTooltip(value -> Tooltip.create(Component.translatable("playercharacters.menu.others_picks.tooltip")))
-			.create(0, 0, 170, 20, Component.translatable("playercharacters.menu.others_picks"),
-				(button, value) -> this.settings.setOthersPicks(value)));
+		shareRow.addChild(CycleButton.builder((ModelGraphics value) -> Component.translatable("playercharacters.graphics." + value.id()),
+				this.settings.modelGraphics())
+			.withValues(ModelGraphics.values())
+			.withTooltip(value -> Tooltip.create(Component.translatable("playercharacters.menu.model_graphics.tooltip")))
+			.create(0, 0, 148, 20, Component.translatable("playercharacters.menu.model_graphics"),
+				(button, value) -> this.settings.setModelGraphics(value)));
 
 		LinearLayout buttonRow = footer.addChild(LinearLayout.horizontal().spacing(6));
 		buttonRow.addChild(Button.builder(Component.translatable("playercharacters.menu.open_folder"),
@@ -304,14 +306,7 @@ public final class CharacterMenuScreen extends Screen {
 			int textX = faceX + FACE_SIZE + 6;
 			int textY = this.getContentYMiddle() - 4;
 
-			CharacterSharing.Look look = this.self || !CharacterMenuScreen.this.settings.othersPicks() ? null : CharacterSharing.lookOf(this.id);
-			if (look != null) {
-				this.button.setMessage(ChoiceText.theirPick(look));
-				this.button.setTooltip(Tooltip.create(Component.translatable("playercharacters.menu.their_pick.tooltip", this.name)));
-			} else {
-				this.button.setMessage(ChoiceText.forPlayer(CharacterMenuScreen.this.settings.choiceFor(this.id), this.id));
-				this.button.setTooltip(null);
-			}
+			this.button.setMessage(ChoiceText.forPlayer(CharacterMenuScreen.this.settings.choiceFor(this.id), this.id));
 			this.button.setX(this.getContentRight() - this.button.getWidth());
 			this.button.setY(this.getContentYMiddle() - this.button.getHeight() / 2);
 			int characterFaceX = this.button.getX() - FACE_SIZE - 6;

@@ -10,7 +10,7 @@ There are two kinds of characters.
 
 
 3D CHARACTERS (like the Alien, Robot, Frog, Burger, Penguin, SpongeBob, Skinny Alien,
-White Queen, Black Wolf and 67, which is in the folder "Blue")
+Skibidi Toilet, White Queen, Black Wolf and 67, which is in the folder "Blue")
 -------------------------------------------------------------------------------------
 A folder with these files. The folder name is the character's name.
 
@@ -65,8 +65,11 @@ More optional objects:
 Arms bend at the elbow in emotes. The arm's surface bends over a short stretch around
 the elbow, so it doesn't tear, and the forearm twists toward the wrist.
 
-Far away, the mod draws a simpler copy of each model with fewer polygons, so many
-detailed characters don't slow the game down.
+In the K menu, choose Model graphics: Low draws the fewest polygons, Medium (the default)
+balances detail and speed, and High keeps the original model at close range. The setting
+applies immediately to all 3D characters, including custom ones and first-person hands.
+Faraway characters use simpler meshes. Faces, fingers, talking jaws and emotes still work
+on Low. Hands in emotes use each model's arm length to reach around its head and body.
 
 character.json, for example:
 
@@ -208,10 +211,9 @@ little and close into a fist when you punch. When you show the middle finger, yo
 comes up in front of you, palm toward you, and when you fart, your screen turns green
 and bubbles pop.
 
-Players who have this mod see your character and your emotes: they are told through /me
-chat messages, like "* Steve is playing as Black Wolf" and "* Steve does the Default
-Dance" (turn that off with "Share with players" in the character menu). They see your
-character only if they have one with the same name. The ten examples come with the mod,
-so those work unless they deleted them.
+You choose how players look on your own client. Joining a server or picking a character
+does not send a chat message or a whisper. To show other players an emote you deliberately
+play from the wheel, leave "Share emotes" on; turn it off to keep wheel emotes local too.
+Other players with the mod see the emote on whichever character they picked for you.
 
 The example characters can be deleted. They won't come back.

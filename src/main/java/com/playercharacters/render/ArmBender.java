@@ -161,6 +161,27 @@ public final class ArmBender {
 		buffer.addVertex(p.x, p.y, p.z, color, u, v, overlay, light, n.x, n.y, n.z);
 	}
 
+	/** Two samples on the curled finger centerline, before the hand turns. Same cumulative joint rotations as FingerBend. */
+	static void fingerSpine(Finger finger, float curl, Vector3f middle, Vector3f tip, Vector3f step) {
+		if (curl == 0) {
+			middle.set(finger.base()).fma(0.5F * finger.length(), finger.axis());
+			tip.set(finger.base()).fma(finger.length(), finger.axis());
+			return;
+		}
+		tip.set(finger.base());
+		float angle = 0;
+		for (int i = 0; i < finger.joints().length; i++) {
+			angle += curl * finger.angles()[i];
+			float start = finger.joints()[i], end = i + 1 < finger.joints().length ? finger.joints()[i + 1] : 1;
+			Vector3f axis = finger.bend();
+			step.set(finger.axis()).rotateAxis(angle, axis.x, axis.y, axis.z).mul(finger.length());
+			if ((i == 0 || start <= 0.5F) && end >= 0.5F) {
+				middle.set(tip).fma(0.5F - start, step);
+			}
+			tip.fma(end - start, step);
+		}
+	}
+
 	static float smooth(float t) {
 		return t * t * (3.0F - 2.0F * t);
 	}

@@ -50,7 +50,69 @@ public final class EmotePose {
 	public final float[] rightHand = new float[5];
 	public final float[] leftHand = new float[5];
 
-	/** Arm lengths from the shoulder to the elbow and from the elbow to the hand, as parts of the whole arm. */
+	/** Spatial intent for the renderer; the joint angles remain a usable pose without a character rig. */
+	public final HandGoal rightGoal = new HandGoal();
+	public final HandGoal leftGoal = new HandGoal();
+
+	public static final class HandGoal {
+		/** Shoulder-relative target (arm lengths) and elbow direction in model axes: left, down, back. */
+		public final Vector3f target = new Vector3f();
+		public final Vector3f pole = new Vector3f();
+		public float weight;
+		/** +1 touches the front surface, -1 the back; zero is a free-space gesture. */
+		public float contact;
+		/** The lateral target is between the actual shoulders, e.g. clapping palms together. */
+		public float paired;
+		/** A deliberately front/behind swing, in arm lengths (+forward), also meaningful on an angle-only pose. */
+		public float pass;
+
+		private void angles() {
+			this.weight = this.pass = 0;
+		}
+
+		private void set(float x, float up, float forward, float px, float pu, float pf) {
+			this.target.set(x, -up, -forward);
+			this.pole.set(px, -pu, -pf);
+			this.weight = 1;
+			this.contact = this.paired = this.pass = 0;
+		}
+
+		private void mix(HandGoal other, float t) {
+			// Fade intent, not the target toward a fictitious point at the shoulder on an angle-only keyframe.
+			this.pass += (other.pass - this.pass) * t;
+			float incoming = other.weight * t;
+			this.weight = this.weight * (1 - t) + incoming;
+			if (this.weight > 0) {
+				float u = incoming / this.weight;
+				this.target.lerp(other.target, u);
+				this.pole.lerp(other.pole, u);
+				this.contact += (other.contact - this.contact) * u;
+				this.paired += (other.paired - this.paired) * u;
+			}
+		}
+	}
+
+	/** Contact with the model's front (+1) or back (-1), rather than an imaginary point inside the model. */
+	public EmotePose contact(float right, float left) {
+		this.rightGoal.contact = right;
+		this.leftGoal.contact = left;
+		return this;
+	}
+
+	/** Keep opposite swings on opposite sides of the body, including on rigs whose hanging wrists point forward. */
+	public EmotePose pass(float right, float left) {
+		this.rightGoal.pass = right;
+		this.leftGoal.pass = left;
+		return this;
+	}
+
+	/** Both hands approach one another across the width of this particular character. */
+	public EmotePose pairedHands() {
+		this.rightGoal.paired = this.leftGoal.paired = 1;
+		return this;
+	}
+
+	/** Canonical arm lengths for the angle-only fallback, not measurements of an imported character. */
 	public static final float UPPER_ARM = 0.45F;
 	public static final float FOREARM = 0.55F;
 	/** How far the mouth is open, 0 to 1. */
@@ -71,11 +133,13 @@ public final class EmotePose {
 	}
 
 	public EmotePose rightArm(float x, float y, float z) {
+		this.rightGoal.angles();
 		set(this.rightArm, x, y, z);
 		return this;
 	}
 
 	public EmotePose leftArm(float x, float y, float z) {
+		this.leftGoal.angles();
 		set(this.leftArm, x, y, z);
 		return this;
 	}
@@ -97,44 +161,52 @@ public final class EmotePose {
 
 	/** Points the right arm toward a direction: toward its left, up and forward (any length). */
 	public EmotePose rightArmTo(float left, float up, float forward) {
+		this.rightGoal.angles();
 		aim(this.rightArm, left, up, forward, 0.0F);
 		return this;
 	}
 
 	public EmotePose leftArmTo(float left, float up, float forward) {
+		this.leftGoal.angles();
 		aim(this.leftArm, left, up, forward, 0.0F);
 		return this;
 	}
 
 	/** Like {@link #rightArmTo}, also turning the arm around itself by {@code twist} degrees. */
 	public EmotePose rightArmTo(float left, float up, float forward, float twist) {
+		this.rightGoal.angles();
 		aim(this.rightArm, left, up, forward, twist);
 		return this;
 	}
 
 	public EmotePose leftArmTo(float left, float up, float forward, float twist) {
+		this.leftGoal.angles();
 		aim(this.leftArm, left, up, forward, twist);
 		return this;
 	}
 
 	public EmotePose rightElbow(float bend) {
+		this.rightGoal.weight = 0;
 		this.rightElbow = bend;
 		return this;
 	}
 
 	public EmotePose leftElbow(float bend) {
+		this.leftGoal.weight = 0;
 		this.leftElbow = bend;
 		return this;
 	}
 
 	/** Bends the right elbow and turns the forearm ({@code twist} degrees, positive turns the palm forward). */
 	public EmotePose rightElbow(float bend, float twist) {
+		this.rightGoal.weight = 0;
 		this.rightElbow = bend;
 		this.rightTwist = twist;
 		return this;
 	}
 
 	public EmotePose leftElbow(float bend, float twist) {
+		this.leftGoal.weight = 0;
 		this.leftElbow = bend;
 		this.leftTwist = twist;
 		return this;
@@ -142,7 +214,9 @@ public final class EmotePose {
 
 	/** Both elbows bent the same. */
 	public EmotePose elbows(float bend) {
+		this.rightGoal.weight = 0;
 		this.rightElbow = bend;
+		this.leftGoal.weight = 0;
 		this.leftElbow = bend;
 		return this;
 	}
@@ -167,12 +241,14 @@ public final class EmotePose {
 	 * {@code elbowUp}, {@code elbowForward}), for example out to the side and down.
 	 */
 	public EmotePose rightHandAt(float left, float up, float forward, float elbowLeft, float elbowUp, float elbowForward) {
+		this.rightGoal.set(left, up, forward, elbowLeft, elbowUp, elbowForward);
 		this.rightElbow = reach(this.rightArm, left, up, forward, elbowLeft, elbowUp, elbowForward);
 		return this;
 	}
 
 	/** Like {@link #rightHandAt}, for the left hand ({@code left} still points to the character's left). */
 	public EmotePose leftHandAt(float left, float up, float forward, float elbowLeft, float elbowUp, float elbowForward) {
+		this.leftGoal.set(left, up, forward, elbowLeft, elbowUp, elbowForward);
 		this.leftElbow = reach(this.leftArm, left, up, forward, elbowLeft, elbowUp, elbowForward);
 		return this;
 	}
@@ -217,6 +293,8 @@ public final class EmotePose {
 		this.leftElbow = other.leftElbow;
 		this.rightTwist = other.rightTwist;
 		this.leftTwist = other.leftTwist;
+		this.rightGoal.mix(other.rightGoal, 1);
+		this.leftGoal.mix(other.leftGoal, 1);
 		System.arraycopy(other.rightHand, 0, this.rightHand, 0, 5);
 		System.arraycopy(other.leftHand, 0, this.leftHand, 0, 5);
 	}
@@ -241,6 +319,8 @@ public final class EmotePose {
 		this.hipDrop += (other.hipDrop - this.hipDrop) * amount;
 		this.jaw += (other.jaw - this.jaw) * amount;
 		this.mad = amount < 0.5F ? this.mad : other.mad;
+		this.rightGoal.mix(other.rightGoal, amount);
+		this.leftGoal.mix(other.leftGoal, amount);
 		this.rightElbow += (other.rightElbow - this.rightElbow) * amount;
 		this.leftElbow += (other.leftElbow - this.leftElbow) * amount;
 		this.rightTwist += (other.rightTwist - this.rightTwist) * amount;

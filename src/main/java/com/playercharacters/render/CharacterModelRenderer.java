@@ -6,6 +6,7 @@ import com.playercharacters.character.CharacterModel;
 import com.playercharacters.character.CharacterModel.Bone;
 import com.playercharacters.character.CharacterModel.Part;
 import com.playercharacters.character.PlayerCharacter;
+import com.playercharacters.config.CharacterSettings;
 import com.playercharacters.effects.CigaretteSmoke;
 import com.playercharacters.emote.EmotePose;
 import java.util.List;
@@ -50,7 +51,7 @@ public final class CharacterModelRenderer {
 		submits++;
 		// Drawing is deferred, so the player model hasn't been posed for this player yet; pose it now to read its angles.
 		playerModel.setupAnim(state);
-		model = model.forDistance(state.distanceToCameraSq); // fewer polygons far away, where details are too small to see
+		model = model.forDistance(state.distanceToCameraSq, CharacterSettings.get().modelGraphics());
 		RenderType type = ARGB.alpha(tint) < 255 ? RenderTypes.itemEntityTranslucentCull(model.texture()) : RenderTypes.entityCutout(model.texture());
 		CharacterRenderState characterState = (CharacterRenderState) state;
 		float jawAngle = characterState.playercharacters$jaw() * model.jawOpenRadians();
